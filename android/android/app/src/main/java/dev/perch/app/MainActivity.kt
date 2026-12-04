@@ -69,6 +69,7 @@ class MainActivity : BridgeActivity() {
     private var topBarCollapsedRow: View? = null
     private var topBarDivider: View? = null
     private var topBarIsCollapsed = false
+    private var statusBarScrim: View? = null
     private var statusBarInset = 0
 
     /**
@@ -415,12 +416,37 @@ class MainActivity : BridgeActivity() {
             )
         )
 
+        // The page/WebView sits edge-to-edge, so its background would show
+        // through the transparent system status bar and change color between
+        // screens. This fixed scrim keeps the Android top bar (status bar) one
+        // color everywhere; the system icons still draw above it.
+        val scrim = View(this).apply {
+            setBackgroundColor(Color.parseColor("#FAFAFA"))
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        statusBarScrim = scrim
+        root.addView(
+            scrim,
+            overlayParams(
+                root,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                statusBarInset,
+                Gravity.TOP,
+            )
+        )
+
         // Edge-to-edge: sit just below the status bar and push the WebView
         // down by the bar's full height while it's visible. On the bundled
         // connect page the bar is hidden and the WebView keeps the full screen.
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             statusBarInset = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
             applyTopBarLayout()
+            statusBarScrim?.layoutParams?.let { lp ->
+                lp.height = statusBarInset
+                statusBarScrim?.layoutParams = lp
+            }
             insets
         }
         ViewCompat.requestApplyInsets(root)
