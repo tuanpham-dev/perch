@@ -13,6 +13,7 @@
   var els = {
     warning: document.getElementById("bridge-warning"),
     form: document.getElementById("connect-form"),
+    nameInput: document.getElementById("server-name"),
     urlInput: document.getElementById("server-url"),
     tokenInput: document.getElementById("auth-token"),
     notifyInput: document.getElementById("notifications"),
@@ -85,6 +86,27 @@
     return parsed.toString().replace(/\/+$/, "");
   }
 
+  /**
+   * Friendly default for a server name, matching Prefs.defaultName() in the
+   * native bridge: the first host label for a multi-label DNS name
+   * ("perch-home.zonkey-spectrum.ts.net" -> "perch-home"), otherwise the host
+   * itself (IPs, "perch.local").
+   */
+  function defaultName(url) {
+    var host;
+    try {
+      host = new URL(url).hostname;
+    } catch (e) {
+      return url;
+    }
+    if (!host) return url;
+    if (host.indexOf(":") !== -1 || /^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+      return host;
+    }
+    var parts = host.split(".");
+    return parts.length > 2 ? parts[0] : host;
+  }
+
   /** Navigate the WebView to a server, appending ?token= when provided. */
   function navigateTo(serverUrl, token) {
     var target = serverUrl;
@@ -99,8 +121,8 @@
    * Shared connect flow: persist (when the bridge is present), mark active,
    * then load the server in the WebView.
    */
-  function connect(url, token, notificationsEnabled) {
-    var payload = { url: url, notificationsEnabled: notificationsEnabled };
+  function connect(url, name, token, notificationsEnabled) {
+    var payload = { name: name, url: url, notificationsEnabled: notificationsEnabled };
     if (token) payload.token = token;
 
     return call("saveServer", JSON.stringify(payload)).then(function (res) {
@@ -151,6 +173,7 @@
       var main = el("button", "server-main");
       main.type = "button";
       var info = el("span", "server-info");
+      info.appendChild(el("span", "server-name", server.name || server.url));
       info.appendChild(el("span", "server-url", server.url));
       var meta = el("span", "server-meta");
       if (server.active) meta.appendChild(badge("active", "active"));
@@ -248,6 +271,9 @@
       if (active && !els.urlInput.value) {
         els.urlInput.value = active.url;
       }
+      if (active && !els.nameInput.value) {
+        els.nameInput.value = active.name || defaultName(active.url);
+      }
     });
   }
 
@@ -262,12 +288,13 @@
       showError("Enter a valid http:// or https:// server URL.");
       return;
     }
+    var name = els.nameInput.value.trim() || defaultName(url);
     var token = els.tokenInput.value.trim();
 
     els.connectButton.disabled = true;
     els.connectButton.textContent = "Connecting…";
 
-    connect(url, token || null, els.notifyInput.checked).then(function () {
+    connect(url, name, token || null, els.notifyInput.checked).then(function () {
       // Only re-enable on failure paths that didn't navigate; navigation
       // tears the page down anyway. connect() already surfaced errors.
       if (!els.error.hidden) {

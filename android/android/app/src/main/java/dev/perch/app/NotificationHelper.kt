@@ -67,9 +67,12 @@ object NotificationHelper {
         val payloadServer = data["server"]
             ?.let { Prefs.normalizeUrl(it) }
             ?.takeIf { it.isNotEmpty() }
-        // Subtitle identifies the server: payload's `server`, else the active
-        // server, else a generic label (spec R9).
-        val serverLabel = payloadServer ?: prefs.activeUrl() ?: "Perch"
+        // Subtitle identifies the server by its saved name (like the desktop
+        // app), falling back to the payload URL, the active server, or a
+        // generic label (spec R9).
+        val serverLabel = payloadServer?.let { prefs.server(it)?.name ?: it }
+            ?: prefs.activeServer()?.name
+            ?: "Perch"
 
         val title = data["title"]?.takeIf { it.isNotBlank() } ?: "Perch"
         val body = data["body"] ?: ""

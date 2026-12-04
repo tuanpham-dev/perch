@@ -24,6 +24,19 @@
 
       <form id="connect-form" autocomplete="off">
         <label class="field">
+          <span class="field-label">Server name <em>(optional)</em></span>
+          <input
+            id="server-name"
+            class="input"
+            type="text"
+            maxlength="40"
+            autocapitalize="sentences"
+            placeholder="Home server"
+          />
+          <span class="field-hint">Shown in the app's top bar. Defaults to the host name.</span>
+        </label>
+
+        <label class="field">
           <span class="field-label">Server URL</span>
           <input
             id="server-url"

@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -20,6 +21,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.getcapacitor.BridgeActivity
 
 /**
@@ -34,10 +37,10 @@ import com.getcapacitor.BridgeActivity
  *  - The connect page's Connect flow (saveServer + setActiveServer +
  *    `location.href = serverUrl`) navigates the same WebView to the remote
  *    server — allowed by `server.allowNavigation: ["*"]`.
- *  - "Switch server" affordances reaching the connect page again: a floating
- *    "Switch server" button overlaid on non-connect pages, the hardware back
- *    chain below, and the `perch://connect` / `perch://servers` URL scheme
- *    intercepted by [PerchNavClient].
+ *  - "Switch server" affordances reaching the connect page again: the compact
+ *    top bar overlaid on non-connect pages (server name + "Change server"),
+ *    the hardware back chain below, and the `perch://connect` / `perch://servers`
+ *    URL scheme intercepted by [PerchNavClient].
  *  - Hardware back: WebView history → connect page → exit.
  *  - MAIN-FRAME load failures show a native error view with a "Back to
  *    servers" button; subresource failures are ignored.
@@ -58,7 +61,11 @@ class MainActivity : BridgeActivity() {
 
     private var errorView: View? = null
     private var failedUrlView: TextView? = null
-    private var switchButton: View? = null
+
+    /** Compact chrome above the WebView: server name + "Change server". */
+    private var topBar: View? = null
+    private var topBarName: TextView? = null
+    private var statusBarInset = 0
 
     /**
      * Server URL carried by a notification tap that arrived before [prefs]
@@ -159,8 +166,7 @@ class MainActivity : BridgeActivity() {
     /** A page finished loading: clear any error overlay, sync overlay chrome. */
     fun onPageFinished(url: String?) {
         errorView?.visibility = View.GONE
-        switchButton?.visibility =
-            if (isConnectPage(url)) View.GONE else View.VISIBLE
+        syncTopBar(url)
     }
 
     /**
@@ -307,23 +313,93 @@ class MainActivity : BridgeActivity() {
             )
         )
 
-        val switch = Button(this).apply {
-            text = "Switch server"
-            visibility = View.GONE
+        val nameView = TextView(this).apply {
+            setTextColor(Color.parseColor("#d4d7d9"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        topBarName = nameView
+
+        val change = TextView(this).apply {
+            text = "Change server"
+            setTextColor(Color.parseColor("#1085ff"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), 0, dp(12), 0)
+            isClickable = true
+            isFocusable = true
             setOnClickListener { loadConnectPage() }
         }
-        switchButton = switch
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#181a1f"))
+            setPadding(dp(16), 0, dp(4), 0)
+        }
+        row.addView(nameView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        row.addView(change, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val divider = View(this).apply { setBackgroundColor(Color.parseColor("#0d1117")) }
+
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
+            addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+        }
+        topBar = bar
         root.addView(
-            switch,
+            bar,
             overlayParams(
                 root,
+                ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.END,
-                marginHorizontal = dp(16),
-                marginBottom = dp(64), // clear the gesture/nav bar under edge-to-edge
+                Gravity.TOP,
             )
         )
+
+        // Edge-to-edge: sit just below the status bar and push the WebView
+        // down by the bar's full height while it's visible. On the bundled
+        // connect page the bar is hidden and the WebView keeps the full screen.
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            statusBarInset = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            applyTopBarLayout()
+            insets
+        }
+        ViewCompat.requestApplyInsets(root)
+    }
+
+    /** Height of the visible chrome, excluding the status-bar inset. */
+    private fun topBarHeight(): Int = dp(37)
+
+    /**
+     * Shows the server name + "Change server" on remote pages, hides it on the
+     * bundled connect page, and keeps the WebView clear of the bar.
+     */
+    private fun syncTopBar(url: String?) {
+        val bar = topBar ?: return
+        val show = url != null && !isConnectPage(url)
+        if (show) {
+            val active = prefs.activeServer()
+            topBarName?.text = active?.name ?: url?.let { Prefs.defaultName(it) }.orEmpty()
+        }
+        bar.visibility = if (show) View.VISIBLE else View.GONE
+        applyTopBarLayout()
+    }
+
+    private fun applyTopBarLayout() {
+        val bar = topBar ?: return
+        val visible = bar.visibility == View.VISIBLE
+        (bar.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            lp.topMargin = if (visible) statusBarInset else 0
+            bar.layoutParams = lp
+        }
+        val webView = bridge.webView ?: return
+        val lp = webView.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        lp.topMargin = if (visible) statusBarInset + topBarHeight() else 0
+        webView.layoutParams = lp
     }
 
     /**

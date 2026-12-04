@@ -7,10 +7,13 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * One saved Perch server. [token] is the optional AUTH_TOKEN credential used both
- * for the `?token=` bootstrap and the `x-auth-token` header on push API calls.
+ * One saved Perch server. [name] is the human-friendly label shown in the top
+ * bar and notifications (the desktop app asks for one too); [token] is the
+ * optional AUTH_TOKEN credential used both for the `?token=` bootstrap and the
+ * `x-auth-token` header on push API calls.
  */
 data class ServerEntry(
+    val name: String,
     val url: String,
     val token: String?,
     val notificationsEnabled: Boolean,
@@ -55,6 +58,7 @@ class Prefs(context: Context) {
             // x-auth-token header. isNull keeps a missing token missing.
             val token = if (o.isNull("token")) null else o.optString("token", "").ifBlank { null }
             ServerEntry(
+                name = o.optString("name", "").trim().ifBlank { defaultName(url) },
                 url = url,
                 token = token,
                 notificationsEnabled = o.optBoolean("notificationsEnabled", true),
@@ -71,14 +75,22 @@ class Prefs(context: Context) {
      *              (use [clearToken] to remove one). New servers get no token.
      * @param notificationsEnabled `null` leaves the flag unchanged; new servers
      *              default to `true` (spec R11 — on by default once connected).
+     * @param name new display name; `null`/blank leaves it unchanged, and a new
+     *              server gets [defaultName] from its URL.
      */
-    fun saveServer(url: String, token: String?, notificationsEnabled: Boolean?): ServerEntry {
+    fun saveServer(
+        url: String,
+        token: String?,
+        notificationsEnabled: Boolean?,
+        name: String? = null,
+    ): ServerEntry {
         val normalized = normalizeUrl(url)
         require(normalized.isNotEmpty()) { "server url must not be blank" }
         val list = servers().toMutableList()
         val idx = list.indexOfFirst { it.url == normalized }
         val existing = if (idx >= 0) list[idx] else null
         val entry = ServerEntry(
+            name = name?.trim()?.ifBlank { null } ?: existing?.name ?: defaultName(normalized),
             url = normalized,
             token = token?.ifBlank { null } ?: existing?.token,
             notificationsEnabled = notificationsEnabled ?: existing?.notificationsEnabled ?: true,
@@ -150,6 +162,7 @@ class Prefs(context: Context) {
         for (entry in list) {
             array.put(
                 JSONObject()
+                    .put("name", entry.name)
                     .put("url", entry.url)
                     .put("token", entry.token ?: JSONObject.NULL)
                     .put("notificationsEnabled", entry.notificationsEnabled)
@@ -169,5 +182,22 @@ class Prefs(context: Context) {
 
         /** Canonical form used for storage and comparison: trimmed, no trailing slash. */
         fun normalizeUrl(url: String): String = url.trim().trimEnd('/')
+
+        /**
+         * A friendly label for a server that was saved without one (older
+         * app versions and hand-written prefs): the first host label for a
+         * multi-label DNS name ("perch-home.zonkey-spectrum.ts.net" →
+         * "perch-home"), otherwise the host itself (IPs, "perch.local").
+         */
+        fun defaultName(url: String): String {
+            val host = try {
+                java.net.URI(normalizeUrl(url)).host
+            } catch (e: Exception) {
+                null
+            } ?: return normalizeUrl(url)
+            if (host.startsWith("[") || host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) return host
+            val parts = host.split('.')
+            return if (parts.size > 2) parts.first().ifBlank { host } else host
+        }
     }
 }

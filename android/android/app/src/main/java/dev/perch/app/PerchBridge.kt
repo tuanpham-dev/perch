@@ -12,13 +12,14 @@ import org.json.JSONObject
  * client's settings toggle — T3.x):
  *
  *  - `listServers(): String`            → JSON array of
- *      `{url, hasToken, notificationsEnabled, active}`. Auth tokens are never
- *      returned — only `hasToken` — so a page that somehow gets the bridge on a
- *      non-Perch origin cannot exfiltrate credentials.
- *  - `saveServer(json: String): String` → accepts `{url, token?, notificationsEnabled?}`.
- *      `token` absent = keep stored token; `token: ""`/`null` = clear it.
+ *      `{name, url, hasToken, notificationsEnabled, active}`. Auth tokens are
+ *      never returned — only `hasToken` — so a page that somehow gets the bridge
+ *      on a non-Perch origin cannot exfiltrate credentials.
+ *  - `saveServer(json: String): String` → accepts `{name?, url, token?, notificationsEnabled?}`.
+ *      `name` absent/blank = keep the stored name (a new server derives one from
+ *      the URL). `token` absent = keep stored token; `token: ""`/`null` = clear it.
  *      `notificationsEnabled` absent = keep/default(true for new servers).
- *      Returns `{ok, server:{url, hasToken, notificationsEnabled}}` or `{ok:false, error}`.
+ *      Returns `{ok, server:{name, url, hasToken, notificationsEnabled}}` or `{ok:false, error}`.
  *  - `removeServer(url): String`        → `{ok:true}` / `{ok:false, error}`.
  *  - `setActiveServer(url): String`     → `{ok:true}` / `{ok:false, error}`.
  *      Only already-saved servers can become active.
@@ -84,11 +85,12 @@ class PerchBridge(context: Context) {
         } else {
             null
         }
+        val name = if (obj.has("name")) obj.optString("name", "").trim().ifBlank { null } else null
 
         val normalized = Prefs.normalizeUrl(url)
         val before = prefs.server(normalized)
         val entry = try {
-            prefs.saveServer(normalized, token, notifications)
+            prefs.saveServer(normalized, token, notifications, name)
         } catch (e: Exception) {
             return error(e.message ?: "save failed")
         }
@@ -161,6 +163,7 @@ class PerchBridge(context: Context) {
     // ---- helpers -------------------------------------------------------------
 
     private fun serverJson(entry: ServerEntry, active: Boolean): JSONObject = JSONObject()
+        .put("name", entry.name)
         .put("url", entry.url)
         .put("hasToken", entry.token != null)
         .put("notificationsEnabled", entry.notificationsEnabled)

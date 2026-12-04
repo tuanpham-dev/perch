@@ -95,6 +95,8 @@ working.
 
 On first launch the app shows a connect screen:
 
+- **Server name** — optional label for the top bar (`Home server` by default,
+  or the first part of the host name)
 - **Server URL** — `https://perch.example.com`, or a plain
   `http://192.168.1.20:3001` on a LAN (cleartext is intentionally allowed)
 - **Auth token** — only if the server sets `AUTH_TOKEN`; it is passed through
@@ -102,9 +104,11 @@ On first launch the app shows a connect screen:
   restarts
 - **Notifications** — on by default for a new server
 
-Saved servers appear in the list; tap one to switch, or remove it. The
-last-used server reconnects on launch. The floating **Switch server** button
-and the `perch://servers` link return to the connect screen.
+Saved servers appear in the list with their name and URL; tap one to switch,
+or remove it. The last-used server reconnects on launch. Once connected, a
+compact top bar shows the active server's name and a **Change server** link
+that returns to the connect screen; the hardware back chain and the
+`perch://servers` link do the same.
 
 ### Notifications
 
@@ -112,8 +116,9 @@ The app registers its FCM token with the **active** server only, when that
 server's Notifications toggle is on. Switching servers or turning the toggle
 off unregisters the old token once (a failed unregister is logged and then
 left to the server's dead-token pruning). A notification carries the server
-it belongs to, so tapping it opens the app on that saved server; it falls back
-to the active server, or the connect screen when there is none.
+it belongs to and is subtitled with that server's saved name, so tapping it
+opens the app on the right saved server; it falls back to the active server,
+or the connect screen when there is none.
 
 Inside the app, **Settings → Behavior → Push notifications** shows this
 device's native state instead of the browser's "not supported" message.
