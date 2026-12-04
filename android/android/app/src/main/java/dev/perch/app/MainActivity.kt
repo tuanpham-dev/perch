@@ -316,6 +316,7 @@ class MainActivity : BridgeActivity() {
         val nameView = TextView(this).apply {
             setTextColor(Color.parseColor("#d4d7d9"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
