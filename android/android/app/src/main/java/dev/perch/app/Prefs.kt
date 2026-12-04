@@ -50,9 +50,13 @@ class Prefs(context: Context) {
             val o = array.optJSONObject(i) ?: return@mapNotNull null
             val url = o.optString("url", "")
             if (url.isBlank()) return@mapNotNull null
+            // JSONObject.optString turns JSON null into the literal string
+            // "null", which would then be sent as a real `?token=null` and an
+            // x-auth-token header. isNull keeps a missing token missing.
+            val token = if (o.isNull("token")) null else o.optString("token", "").ifBlank { null }
             ServerEntry(
                 url = url,
-                token = o.optString("token", "").ifBlank { null },
+                token = token,
                 notificationsEnabled = o.optBoolean("notificationsEnabled", true),
             )
         }
