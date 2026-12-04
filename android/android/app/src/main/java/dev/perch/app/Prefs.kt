@@ -131,6 +131,13 @@ class Prefs(context: Context) {
         prefs.edit().putString(KEY_ACTIVE_URL, normalized).apply()
     }
 
+    /** Whether the server-name bar is collapsed to its small handle. */
+    fun topBarCollapsed(): Boolean = prefs.getBoolean(KEY_TOP_BAR_COLLAPSED, false)
+
+    fun setTopBarCollapsed(collapsed: Boolean) {
+        prefs.edit().putBoolean(KEY_TOP_BAR_COLLAPSED, collapsed).apply()
+    }
+
     // ---- FCM token + registration tracking (T2.5) ---------------------------
 
     /** Current FCM registration token, or null before the first successful fetch. */
@@ -175,6 +182,7 @@ class Prefs(context: Context) {
         private const val PREFS_NAME = "perch_prefs"
         private const val KEY_SERVERS = "servers"
         private const val KEY_ACTIVE_URL = "active_server_url"
+        private const val KEY_TOP_BAR_COLLAPSED = "top_bar_collapsed"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_FCM_TOKEN = "fcm_token"
         private const val KEY_FCM_REGISTERED_URL = "fcm_registered_server_url"

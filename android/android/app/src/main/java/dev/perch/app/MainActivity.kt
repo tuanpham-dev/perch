@@ -65,6 +65,9 @@ class MainActivity : BridgeActivity() {
     /** Compact chrome above the WebView: server name + "Change server". */
     private var topBar: View? = null
     private var topBarName: TextView? = null
+    private var topBarExpandedRow: View? = null
+    private var topBarCollapsedRow: View? = null
+    private var topBarIsCollapsed = false
     private var statusBarInset = 0
 
     /**
@@ -333,6 +336,18 @@ class MainActivity : BridgeActivity() {
             setOnClickListener { loadConnectPage() }
         }
 
+        val collapse = TextView(this).apply {
+            text = "▴"
+            setTextColor(Color.parseColor("#a9b2c3"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(10), 0)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Collapse server bar"
+            setOnClickListener { setTopBarCollapsed(true) }
+        }
+
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -341,6 +356,40 @@ class MainActivity : BridgeActivity() {
         }
         row.addView(nameView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         row.addView(change, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        row.addView(collapse, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        topBarExpandedRow = row
+
+        // Collapsed state: a 22 dp strip whose small pill is the whole tap
+        // target, so the bar gives its space back but stays one tap away.
+        val expand = TextView(this).apply {
+            text = "▾"
+            setTextColor(Color.parseColor("#a9b2c3"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(1), dp(16), dp(1))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#21252b"))
+            }
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Expand server bar"
+            setOnClickListener { setTopBarCollapsed(false) }
+        }
+
+        val collapsedRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#181a1f"))
+            addView(expand, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            isClickable = true
+            setOnClickListener { setTopBarCollapsed(false) }
+        }
+        topBarCollapsedRow = collapsedRow
+
+        topBarIsCollapsed = prefs.topBarCollapsed()
+        row.visibility = if (topBarIsCollapsed) View.GONE else View.VISIBLE
+        collapsedRow.visibility = if (topBarIsCollapsed) View.VISIBLE else View.GONE
 
         val divider = View(this).apply { setBackgroundColor(Color.parseColor("#0d1117")) }
 
@@ -348,6 +397,7 @@ class MainActivity : BridgeActivity() {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
+            addView(collapsedRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(22)))
             addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
         }
         topBar = bar
@@ -373,7 +423,16 @@ class MainActivity : BridgeActivity() {
     }
 
     /** Height of the visible chrome, excluding the status-bar inset. */
-    private fun topBarHeight(): Int = dp(37)
+    private fun topBarHeight(): Int = dp(if (topBarIsCollapsed) 23 else 37)
+
+    /** Collapse/expand the bar and persist the choice across launches. */
+    private fun setTopBarCollapsed(collapsed: Boolean) {
+        topBarIsCollapsed = collapsed
+        prefs.setTopBarCollapsed(collapsed)
+        topBarExpandedRow?.visibility = if (collapsed) View.GONE else View.VISIBLE
+        topBarCollapsedRow?.visibility = if (collapsed) View.VISIBLE else View.GONE
+        applyTopBarLayout()
+    }
 
     /**
      * Shows the server name + "Change server" on remote pages, hides it on the
