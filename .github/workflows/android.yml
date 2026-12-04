@@ -50,7 +50,7 @@ jobs:
       # explicitly keeps the build independent of the image's SDK version.
       - uses: android-actions/setup-android@v3
       - name: Android SDK platform
-        run: sdkmanager --install "platforms;android-37" "platform-tools"
+        run: sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
 
       - name: Install
         run: npm ci

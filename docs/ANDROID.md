@@ -17,7 +17,7 @@ FCM token with the server and receives notifications natively instead.
 
 - Node.js 24+
 - JDK 21 (the generated project targets Java 21)
-- Android SDK: platform 37 and matching build-tools, pointed at by
+- Android SDK: platform 37.0 and build-tools 37.0.0, pointed at by
   `android/android/local.properties` (`sdk.dir=/path/to/Android/Sdk`) or
   `ANDROID_HOME`. Android Studio 2026.1.4+ installs all of this.
 

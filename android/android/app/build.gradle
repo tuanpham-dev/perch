@@ -1,6 +1,8 @@
 apply plugin: 'com.android.application'
-apply plugin: 'kotlin-android'
 
+// AGP 9 compiles Kotlin itself (built-in Kotlin); applying the old
+// kotlin-android plugin fails the build. compilerOptions below is the
+// supported replacement for kotlinOptions.
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
@@ -40,10 +42,10 @@ android {
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.activity:activity-ktx:$androidxActivityVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
-    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.2.21"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
@@ -71,9 +73,9 @@ if (hasGoogleServices) {
         implementation platform('com.google.firebase:firebase-bom:33.7.0')
         implementation 'com.google.firebase:firebase-messaging'
     }
-    // Kotlin files in java source dirs are compiled by the kotlin-android
-    // plugin, so this adds PushManagerImpl/PushFcmService to the build.
-    android.sourceSets.main.java.srcDir('src/push/java')
+    // Kotlin files in the opt-in push source set. With built-in Kotlin only
+    // the kotlin source set compiles Kotlin, so add it there (not java).
+    android.sourceSets.main.kotlin.srcDir('src/push/java')
 } else {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
 }

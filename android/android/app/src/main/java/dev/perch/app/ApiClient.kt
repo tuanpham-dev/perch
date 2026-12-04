@@ -9,7 +9,7 @@ import java.net.URLEncoder
 
 /**
  * Minimal HTTP client for the server's native-push endpoints
- * (`/api/push/fcm/*`, added in Phase 1). Uses [HttpURLConnection] — three
+ * (`/api/push/fcm/...`, added in Phase 1). Uses [HttpURLConnection] — three
  * endpoints don't justify an OkHttp dependency.
  *
  * All methods are blocking; call them off the main thread (the FCM service /
@@ -101,12 +101,12 @@ class ApiClient {
     }
 
     private fun open(url: String, method: String, authToken: String?, timeoutMs: Int): HttpURLConnection? {
-        val connectTimeout = if (timeoutMs > 0) timeoutMs else CONNECT_TIMEOUT_MS
-        val readTimeout = if (timeoutMs > 0) timeoutMs else READ_TIMEOUT_MS
+        val connectTimeoutValue = if (timeoutMs > 0) timeoutMs else CONNECT_TIMEOUT_MS
+        val readTimeoutValue = if (timeoutMs > 0) timeoutMs else READ_TIMEOUT_MS
         return try {
             (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = connectTimeout
-                readTimeout = readTimeout
+                connectTimeout = connectTimeoutValue
+                readTimeout = readTimeoutValue
                 requestMethod = method
                 instanceFollowRedirects = true
                 setRequestProperty("Accept", "application/json")
