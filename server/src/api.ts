@@ -75,11 +75,18 @@ import { parseOpenTargetParams, resolveOpenTarget } from "./openTarget.js";
 import { checkIfChannelChanged, checkNow, updateStatus } from "./updates.js";
 import { getTunnelablePorts } from "./ports.js";
 import { openUrlThroughTunnel, tunnelStatus } from "./wsTunnel.js";
-import { addSubscription, getVapidPublicKey, removeSubscription } from "./push.js";
+import {
+  addFcmToken,
+  addSubscription,
+  getVapidPublicKey,
+  hasFcmToken,
+  removeFcmToken,
+  removeSubscription,
+} from "./push.js";
 import { getDefaultRegistry, getRegistryCatalog, getRegistryIcon, getRegistryReadme, resolvePackageForInstall } from "./registry.js";
 import { shellIntegrationPath, shellIntegrationProfile, shellIntegrationSourceLine } from "./shellIntegration.js";
 import { applyTerminalSettings } from "./terminalSettings.js";
-import { isLoopbackAddress, primaryProxyDomain } from "./security.js";
+import { isAllowedHost, isLoopbackAddress, primaryProxyDomain } from "./security.js";
 import { resolveLinkPath } from "./pathLinks.js";
 import {
   mergeSettingsDoc,
@@ -1675,6 +1682,85 @@ api.post("/push/unsubscribe", async (req, res) => {
   try {
     await removeSubscription(endpoint);
     res.status(204).end();
+  } catch (err) {
+    res.status(500).json({ error: errMessage(err) });
+  }
+});
+
+// Native (Android/FCM) push tokens (plans/android-app.md T1.3). The app
+// calls these over the normal authenticated /api with x-auth-token, like
+// every other route here — no auth-gate changes. register's serverUrl is
+// checked against the hosts this server itself recognizes (security.ts's
+// isAllowedHost: loopback defaults, ALLOWED_HOSTS, PROXY_DOMAIN shapes)
+// rather than the request's Host header, which a reverse proxy may rewrite
+// — and it is what the FCM payload later carries so a tapped notification
+// re-opens the right saved server.
+
+function isFcmRegisterBody(
+  body: unknown,
+): body is { token: string; serverUrl: string; deviceId: string } {
+  if (typeof body !== "object" || body === null) return false;
+  const b = body as { token?: unknown; serverUrl?: unknown; deviceId?: unknown };
+  return (
+    typeof b.token === "string" && b.token !== "" &&
+    typeof b.serverUrl === "string" && b.serverUrl !== "" &&
+    typeof b.deviceId === "string" && b.deviceId !== ""
+  );
+}
+
+api.post("/push/fcm/register", async (req, res) => {
+  if (!isFcmRegisterBody(req.body)) {
+    res.status(400).json({ error: "token, serverUrl and deviceId are required" });
+    return;
+  }
+  let serverUrl: URL;
+  try {
+    serverUrl = new URL(req.body.serverUrl);
+  } catch {
+    res.status(400).json({ error: "serverUrl is not a valid URL" });
+    return;
+  }
+  if (
+    (serverUrl.protocol !== "http:" && serverUrl.protocol !== "https:") ||
+    !isAllowedHost(serverUrl.host)
+  ) {
+    res.status(400).json({ error: "serverUrl is not a host this server recognizes" });
+    return;
+  }
+  try {
+    await addFcmToken({
+      token: req.body.token,
+      serverUrl: req.body.serverUrl,
+      deviceId: req.body.deviceId,
+    });
+    res.status(204).end();
+  } catch (err) {
+    res.status(500).json({ error: errMessage(err) });
+  }
+});
+
+api.post("/push/fcm/unregister", async (req, res) => {
+  const token = req.body?.token;
+  if (typeof token !== "string" || !token) {
+    res.status(400).json({ error: "token is required" });
+    return;
+  }
+  try {
+    await removeFcmToken(token);
+    res.status(204).end();
+  } catch (err) {
+    res.status(500).json({ error: errMessage(err) });
+  }
+});
+
+api.get("/push/fcm/status", async (req, res) => {
+  const deviceId = typeof req.query.deviceId === "string" ? req.query.deviceId : "";
+  if (!deviceId) {
+    res.status(400).json({ error: "deviceId is required" });
+    return;
+  }
+  try {
+    res.json({ registered: await hasFcmToken(deviceId) });
   } catch (err) {
     res.status(500).json({ error: errMessage(err) });
   }

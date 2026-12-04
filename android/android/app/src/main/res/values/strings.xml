@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Perch</string>
+    <string name="title_activity_main">Perch</string>
+    <string name="package_name">dev.perch.app</string>
+    <string name="custom_url_scheme">dev.perch.app</string>
+</resources>

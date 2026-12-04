@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
+    />
+    <meta name="theme-color" content="#21252b" />
+    <title>Perch — Connect</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="page-header">
+        <h1 class="brand">perch</h1>
+        <p class="tagline">connect to a server</p>
+      </header>
+
+      <div id="bridge-warning" class="notice" hidden>
+        Server registry unavailable — the native bridge is not present. You can
+        still connect once, but the server won't be saved.
+      </div>
+
+      <form id="connect-form" autocomplete="off">
+        <label class="field">
+          <span class="field-label">Server URL</span>
+          <input
+            id="server-url"
+            class="input"
+            type="text"
+            inputmode="url"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            placeholder="https://perch.example.com"
+            required
+          />
+          <span class="field-hint">http or https, optional path. Prefix http:// for plain-HTTP LAN servers.</span>
+        </label>
+
+        <label class="field">
+          <span class="field-label">Auth token <em>(optional)</em></span>
+          <input
+            id="auth-token"
+            class="input"
+            type="password"
+            inputmode="text"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            placeholder="only if the server requires AUTH_TOKEN"
+          />
+          <span class="field-hint">Sent once via <code>?token=</code> to sign in; stored for push API calls.</span>
+        </label>
+
+        <label class="toggle-row">
+          <span class="toggle-text">
+            <span class="toggle-label">Notifications</span>
+            <span class="toggle-hint">Agent and bell alerts on this device</span>
+          </span>
+          <input id="notifications" class="toggle" type="checkbox" checked />
+        </label>
+
+        <div id="form-error" class="error" hidden></div>
+
+        <button id="connect-button" class="button primary" type="submit">
+          Connect
+        </button>
+      </form>
+
+      <section class="saved-section">
+        <h2 class="saved-title">Saved servers</h2>
+        <ul id="server-list" class="server-list"></ul>
+        <p id="server-list-empty" class="empty" hidden>
+          No saved servers yet.
+        </p>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>

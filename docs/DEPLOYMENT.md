@@ -86,3 +86,24 @@ Notes:
 - **The token appears once in plaintext** — in the URL you opened, and in your browser history unless you clear it. Treat that URL like a credential; don't paste it into chat or a public issue.
 - **Scripts and the tunnel CLI** can't hold a cookie across invocations — pass the token as a header instead: `curl -H 'x-auth-token: <secret>' ...` or `node tunnel.mjs --header 'x-auth-token: <secret>' ...`. The PORTS panel's copy button already bakes in whatever `Cookie`/`Authorization` your browser session is carrying (see [Port forwarding](PORT_FORWARDING.md)), so the auth cookie — including one minted by `AUTH_TOKEN` — rides along automatically when you copy its generated command.
 - **Static assets and `/tunnel.mjs`** stay reachable without a token — they're public code with nothing to protect. An extension's own `/api/ext/<id>/public/*` routes are likewise exempt from the gate, the same way they're exempt from the Origin check.
+
+### Native push (Android)
+
+The Android app receives notifications through Firebase Cloud Messaging
+instead of browser Web Push. Point the server at a service-account JSON key
+from the Firebase project that also produced the app's
+`google-services.json`:
+
+```bash
+FCM_SERVICE_ACCOUNT_FILE=/path/to/service-account.json npm start
+```
+
+Prefer the file variable: it keeps the key out of process listings and the
+environment. `FCM_SERVICE_ACCOUNT_JSON` accepts the same JSON inline for
+short-lived setups; when both are set, the file wins. The app registers its
+token with the server over the normal authenticated API, so the same
+`AUTH_TOKEN` gate protects it. Unset credentials are the default and change
+nothing: tokens are stored, nothing is sent, and web push is unaffected.
+
+Store the key somewhere only the server user can read, and never commit it.
+See [Android app](ANDROID.md) for the full setup.

@@ -1,8 +1,14 @@
-import { useEffect, useState } from "react";
-import { fetchShellIntegrationStatus, listProjectSetupNever, setProjectSetupNever } from "../../api";
+import { useEffect, useMemo, useState } from "react";
+import {
+  fetchFcmPushStatus,
+  fetchShellIntegrationStatus,
+  listProjectSetupNever,
+  setProjectSetupNever,
+} from "../../api";
 import { copyText } from "../../clipboard";
 import { normalizeCarryOverPath } from "../../lib/carryOverPaths";
 import Icon from "../Icon";
+import { getNativeBridge, parseNativeNotificationState, type NativeBridge } from "../../nativeApp";
 import {
   disablePush,
   enablePush,
@@ -24,7 +30,16 @@ type PushUiState =
   | { kind: "busy" }
   | { kind: "error"; message: string };
 
+// Inside the Android app the bridge is present and web push is impossible
+// (no service worker) — show the per-server native state instead (spec R11).
+// Outside the app nothing changes.
 function PushNotificationToggle() {
+  // Stable identity: getNativeBridge() builds a fresh wrapper object.
+  const bridge = useMemo(() => getNativeBridge(), []);
+  return bridge ? <NativePushNotificationToggle bridge={bridge} /> : <WebPushNotificationToggle />;
+}
+
+function WebPushNotificationToggle() {
   const [state, setState] = useState<PushUiState>({ kind: "loading" });
 
   useEffect(() => {
@@ -66,6 +81,126 @@ function PushNotificationToggle() {
         <span>Push notifications on this device (terminal bell, finished commands)</span>
       </label>
       {state.kind === "error" && <div className="settings-hint">{state.message}</div>}
+    </>
+  );
+}
+
+// The app's own per-server toggle (PerchBridge.kt's setNotificationsEnabled).
+// The checkbox follows the native preference (immediate); registration with
+// the server happens asynchronously in Kotlin, so after a toggle we poll
+// /api/push/fcm/status briefly to show whether it landed. A push-less build
+// (no google-services.json) keeps the preference but never registers — the
+// hint says so rather than claiming push is on (spec R13).
+type NativePushUiState =
+  | { kind: "loading" }
+  | { kind: "ready"; enabled: boolean; registered: boolean | null; serverUrl: string | null }
+  | { kind: "busy"; enabled: boolean }
+  | { kind: "error"; enabled: boolean; message: string };
+
+// Long enough for the register POST (with its one retry) to finish, short
+// enough that a Firebase-less build doesn't spin for ages.
+const REGISTRATION_POLL_ATTEMPTS = 6;
+const REGISTRATION_POLL_INTERVAL_MS = 400;
+
+async function pollRegistration(deviceId: string, want: boolean): Promise<boolean | null> {
+  let last: boolean | null = null;
+  for (let i = 0; i < REGISTRATION_POLL_ATTEMPTS; i++) {
+    try {
+      last = (await fetchFcmPushStatus(deviceId)).registered;
+    } catch {
+      return null;
+    }
+    if (last === want) return last;
+    await new Promise((resolve) => setTimeout(resolve, REGISTRATION_POLL_INTERVAL_MS));
+  }
+  return last;
+}
+
+function NativePushNotificationToggle({ bridge }: { bridge: NativeBridge }) {
+  const [state, setState] = useState<NativePushUiState>({ kind: "loading" });
+
+  useEffect(() => {
+    let cancelled = false;
+    let local: ReturnType<typeof parseNativeNotificationState>;
+    try {
+      local = parseNativeNotificationState(bridge.notificationsEnabled());
+    } catch (err) {
+      setState({ kind: "error", enabled: false, message: String(err) });
+      return;
+    }
+    if (!local) {
+      setState({ kind: "error", enabled: false, message: "The app returned an unexpected notification state." });
+      return;
+    }
+    fetchFcmPushStatus(bridge.deviceId())
+      .then((r) => {
+        if (!cancelled) {
+          setState({ kind: "ready", enabled: local.enabled, registered: r.registered, serverUrl: local.serverUrl });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setState({ kind: "ready", enabled: local.enabled, registered: null, serverUrl: local.serverUrl });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bridge]);
+
+  const toggle = async (checked: boolean) => {
+    const previousEnabled = state.kind === "loading" ? false : state.enabled;
+    setState({ kind: "busy", enabled: checked });
+    try {
+      const result = JSON.parse(bridge.setNotificationsEnabled(checked)) as { ok?: boolean; error?: string };
+      if (!result.ok) throw new Error(result.error || "The app couldn't save the setting.");
+      const registered = await pollRegistration(bridge.deviceId(), checked);
+      const local = parseNativeNotificationState(bridge.notificationsEnabled());
+      setState({
+        kind: "ready",
+        enabled: local?.enabled ?? checked,
+        registered,
+        serverUrl: local?.serverUrl ?? null,
+      });
+    } catch (err) {
+      setState({
+        kind: "error",
+        enabled: previousEnabled,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  if (state.kind === "loading") return null;
+
+  const enabled = state.enabled;
+
+  return (
+    <>
+      <label className="settings-row checkbox-row">
+        <input
+          type="checkbox"
+          checked={enabled}
+          disabled={state.kind === "busy"}
+          onChange={(e) => toggle(e.target.checked)}
+        />
+        <span>Push notifications on this device (terminal bell, finished commands)</span>
+      </label>
+      <div className="settings-hint">
+        {state.kind === "error"
+          ? state.message
+          : state.kind === "busy"
+            ? enabled
+              ? "Turning notifications on for this server..."
+              : "Turning notifications off for this server..."
+            : !state.enabled
+              ? "Off for this server. The app won't register for notifications while this is off."
+              : state.registered === true
+                ? "On. Delivered through the Perch Android app."
+                : state.registered === false
+                  ? "On for this server, but the app hasn't registered yet. Push may be unavailable in this app build if Firebase isn't configured."
+                  : "On. Couldn't check registration with this server right now."}
+      </div>
     </>
   );
 }

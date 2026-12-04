@@ -1,0 +1,169 @@
+package dev.perch.app
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+/**
+ * One saved Perch server. [token] is the optional AUTH_TOKEN credential used both
+ * for the `?token=` bootstrap and the `x-auth-token` header on push API calls.
+ */
+data class ServerEntry(
+    val url: String,
+    val token: String?,
+    val notificationsEnabled: Boolean,
+)
+
+/**
+ * SharedPreferences-backed persistence for the Android shell:
+ *  - the saved-server registry (url, auth token, per-server notifications flag)
+ *  - which saved server is active (last used — spec R2)
+ *  - a stable per-install [deviceId] used to correlate FCM registrations
+ *
+ * All access is synchronous and thread-safe enough for the JS bridge thread and
+ * FCM service callbacks; SharedPreferences handles its own locking.
+ */
+class Prefs(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    /** Stable random UUID generated on first access and persisted forever. */
+    fun deviceId(): String {
+        prefs.getString(KEY_DEVICE_ID, null)?.let { return it }
+        val id = UUID.randomUUID().toString()
+        prefs.edit().putString(KEY_DEVICE_ID, id).apply()
+        return id
+    }
+
+    /** All saved servers in insertion order. */
+    fun servers(): List<ServerEntry> {
+        val raw = prefs.getString(KEY_SERVERS, "[]") ?: "[]"
+        val array = try {
+            JSONArray(raw)
+        } catch (e: Exception) {
+            return emptyList() // corrupted prefs — treat as no saved servers
+        }
+        return (0 until array.length()).mapNotNull { i ->
+            val o = array.optJSONObject(i) ?: return@mapNotNull null
+            val url = o.optString("url", "")
+            if (url.isBlank()) return@mapNotNull null
+            ServerEntry(
+                url = url,
+                token = o.optString("token", "").ifBlank { null },
+                notificationsEnabled = o.optBoolean("notificationsEnabled", true),
+            )
+        }
+    }
+
+    fun server(url: String): ServerEntry? = servers().firstOrNull { it.url == normalizeUrl(url) }
+
+    /**
+     * Insert or update a server.
+     *
+     * @param token new auth token; `null` leaves the stored token unchanged
+     *              (use [clearToken] to remove one). New servers get no token.
+     * @param notificationsEnabled `null` leaves the flag unchanged; new servers
+     *              default to `true` (spec R11 — on by default once connected).
+     */
+    fun saveServer(url: String, token: String?, notificationsEnabled: Boolean?): ServerEntry {
+        val normalized = normalizeUrl(url)
+        require(normalized.isNotEmpty()) { "server url must not be blank" }
+        val list = servers().toMutableList()
+        val idx = list.indexOfFirst { it.url == normalized }
+        val existing = if (idx >= 0) list[idx] else null
+        val entry = ServerEntry(
+            url = normalized,
+            token = token?.ifBlank { null } ?: existing?.token,
+            notificationsEnabled = notificationsEnabled ?: existing?.notificationsEnabled ?: true,
+        )
+        if (idx >= 0) list[idx] = entry else list.add(entry)
+        writeServers(list)
+        return entry
+    }
+
+    /** Remove a server's stored auth token (keeps the server entry). */
+    fun clearToken(url: String) {
+        val normalized = normalizeUrl(url)
+        val list = servers().map {
+            if (it.url == normalized) it.copy(token = null) else it
+        }
+        writeServers(list)
+    }
+
+    /** Remove a saved server entirely. Returns true if it existed. */
+    fun removeServer(url: String): Boolean {
+        val normalized = normalizeUrl(url)
+        val list = servers().toMutableList()
+        val removed = list.removeAll { it.url == normalized }
+        if (removed) {
+            writeServers(list)
+            if (activeUrl() == normalized) setActiveUrl(null)
+        }
+        return removed
+    }
+
+    /** URL of the active (last-used) server, or null when none is set. */
+    fun activeUrl(): String? = prefs.getString(KEY_ACTIVE_URL, null)
+
+    fun activeServer(): ServerEntry? = activeUrl()?.let { url -> servers().firstOrNull { it.url == url } }
+
+    fun setActiveUrl(url: String?) {
+        val normalized = url?.let { normalizeUrl(it) }?.takeIf { it.isNotEmpty() }
+        prefs.edit().putString(KEY_ACTIVE_URL, normalized).apply()
+    }
+
+    // ---- FCM token + registration tracking (T2.5) ---------------------------
+
+    /** Current FCM registration token, or null before the first successful fetch. */
+    fun fcmToken(): String? = prefs.getString(KEY_FCM_TOKEN, null)
+
+    fun setFcmToken(token: String?) {
+        prefs.edit().putString(KEY_FCM_TOKEN, token).apply()
+    }
+
+    /**
+     * The `(serverUrl, token)` pair currently registered with a Perch server —
+     * both null when nothing is registered. Tracked separately from
+     * [fcmToken] so unregister-on-switch/remove/toggle-off (spec R6) targets
+     * exactly the server+token that was registered, exactly once.
+     */
+    fun registeredFcmServerUrl(): String? = prefs.getString(KEY_FCM_REGISTERED_URL, null)
+
+    fun registeredFcmToken(): String? = prefs.getString(KEY_FCM_REGISTERED_TOKEN, null)
+
+    fun setFcmRegistration(serverUrl: String?, token: String?) {
+        prefs.edit()
+            .putString(KEY_FCM_REGISTERED_URL, serverUrl)
+            .putString(KEY_FCM_REGISTERED_TOKEN, token)
+            .apply()
+    }
+
+    private fun writeServers(list: List<ServerEntry>) {
+        val array = JSONArray()
+        for (entry in list) {
+            array.put(
+                JSONObject()
+                    .put("url", entry.url)
+                    .put("token", entry.token ?: JSONObject.NULL)
+                    .put("notificationsEnabled", entry.notificationsEnabled)
+            )
+        }
+        prefs.edit().putString(KEY_SERVERS, array.toString()).apply()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "perch_prefs"
+        private const val KEY_SERVERS = "servers"
+        private const val KEY_ACTIVE_URL = "active_server_url"
+        private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_FCM_TOKEN = "fcm_token"
+        private const val KEY_FCM_REGISTERED_URL = "fcm_registered_server_url"
+        private const val KEY_FCM_REGISTERED_TOKEN = "fcm_registered_token"
+
+        /** Canonical form used for storage and comparison: trimmed, no trailing slash. */
+        fun normalizeUrl(url: String): String = url.trim().trimEnd('/')
+    }
+}

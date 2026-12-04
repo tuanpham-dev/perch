@@ -190,3 +190,23 @@ perch settings import my-setup.json --no-extensions  # apply the settings only
 A bundle never contains API keys, extension credentials, project paths or command usage stats, so it is safe to hand to someone else. Importing **merges** over what you have: a setting the bundle does not mention keeps its current value. With neither `--yes` nor `--no-extensions`, `import` only reports — a settings import is not something to do by accident inside a script.
 
 The same two actions are in the app under Settings, where the import shows a preview first and lists each extension with a checkbox. An extension with no recorded registry source (installed from a file, or before Perch tracked this) is listed but has to be installed by hand.
+
+## Android app
+
+Perch also has an installable Android app that opens any Perch server in a
+native WebView shell, with agent and command notifications delivered as
+Android notifications through Firebase Cloud Messaging. It is distributed as
+a debug-signed APK built from this repository; it needs JDK 21, Android SDK
+platform 37 and Node.js 24+ to build, and Firebase is optional on both the app
+and server sides.
+
+```bash
+npm install
+npm run android:sync
+npm run android:apk
+adb install -r android/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+See [Android app](ANDROID.md) for the Firebase setup (`google-services.json`
+for the APK, `FCM_SERVICE_ACCOUNT_FILE` for the server), the connect screen,
+and the CI workflow that uploads the APK as an artifact.

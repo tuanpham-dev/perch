@@ -1,0 +1,83 @@
+# Builds the Perch Android debug APK (android/). Manual runs and changes to
+# the app are enough — the app bundles nothing from the other workspaces, and
+# a full matrix would only slow the PR path down. A debug APK installs with
+# `adb install -r`; it is not signed for the Play Store.
+#
+# Firebase is optional at build time (spec R13): with the GOOGLE_SERVICES_JSON
+# secret set, the file is validated and dropped into the Android app module so
+# the push-enabled variant builds; without it the same APK builds with push
+# disabled.
+name: Android app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths:
+      - "android/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # Capacitor's generated project targets Java 21.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The runner image has an SDK, but not necessarily the platform this
+      # Capacitor template compiles against (variables.gradle). Installing it
+      # explicitly keeps the build independent of the image's SDK version.
+      - uses: android-actions/setup-android@v3
+      - name: Android SDK platform
+        run: sdkmanager --install "platforms;android-37" "platform-tools"
+
+      - name: Install
+        run: npm ci
+
+      - name: Add Firebase config (optional)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "GOOGLE_SERVICES_JSON not set - building without push."
+            exit 0
+          fi
+          # Validate before Gradle sees it: a malformed secret should fail
+          # here with a clear message, not deep inside the google-services
+          # plugin's task.
+          printf '%s' "$GOOGLE_SERVICES_JSON" > "$RUNNER_TEMP/google-services.json"
+          node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log("google-services.json parses")' "$RUNNER_TEMP/google-services.json"
+          cp "$RUNNER_TEMP/google-services.json" android/android/app/google-services.json
+
+      - name: Sync Capacitor
+        run: npm run android:sync
+
+      - name: Build debug APK
+        run: npm run android:apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: perch-android-debug
+          if-no-files-found: error
+          path: android/android/app/build/outputs/apk/debug/app-debug.apk

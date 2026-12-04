@@ -65,6 +65,10 @@ servers too. Download it from the
 [Releases page](https://github.com/tuanpham-dev/perch/releases) - see
 [Desktop app](docs/INSTALL.md#desktop-app).
 
+There is also an installable **Android app** that opens any Perch server in a
+native shell and delivers notifications through Firebase Cloud Messaging —
+see [Android app](docs/ANDROID.md).
+
 To install Perch as a service on the machine your code runs on:
 
 ```bash
@@ -95,6 +99,7 @@ to your projects' terminals without a browser (see [Terminal UI](docs/TUI.md)).
 | [Features](docs/FEATURES.md) | What everything does, in detail |
 | [Keyboard & mouse](docs/KEYBINDINGS.md) | Default shortcuts and terminal gestures |
 | [Install](docs/INSTALL.md) | Requirements, the installer, the desktop app, and the `perch` CLI |
+| [Android app](docs/ANDROID.md) | Building the APK, Firebase setup, and native notifications |
 | [Deployment](docs/DEPLOYMENT.md) | Production, nginx, and authentication |
 | [Relay](docs/RELAY.md) | Agents on different machines reaching each other through a relay you host |
 | [Terminal UI](docs/TUI.md) | `perch tui`: projects and terminals without a browser |

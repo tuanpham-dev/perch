@@ -23,3 +23,17 @@ npm-debug.log*
 
 # Relay server state
 relay/data/
+
+# Android / Capacitor
+# Never commit Firebase config, local SDK paths, or build outputs.
+# (android/android/.gitignore from the Capacitor template covers most of
+# these too; these root-level patterns are belt-and-suspenders.)
+google-services.json
+local.properties
+android/**/build/
+android/**/.gradle/
+android/.gradle/
+*.apk
+*.aab
+*.keystore
+*.jks

@@ -6,7 +6,8 @@
     "mux",
     "server",
     "client",
-    "extensions/*"
+    "extensions/*",
+    "android"
   ],
   "scripts": {
     "predev": "npm run build:extensions",
@@ -16,6 +17,8 @@
     "test": "npm run test -w mux && node --test cli/perch/*.test.ts cli/tunnel.test.mjs && npm run test -w client && node --test extensions/*/*.test.mjs extensions/assistant/relay/*.test.mjs relay/test/*.test.mjs scripts/*.test.mjs && node --import ./server/src/tsSpecifiers.mjs --test server/src/*.test.mjs && npm run test -w server",
     "start": "npm run start -w server",
     "build:extensions": "node extensions/build.mjs",
+    "android:sync": "npm run sync -w @perch/android",
+    "android:apk": "npm run apk -w @perch/android",
     "release": "node scripts/release.mjs"
   },
   "devDependencies": {

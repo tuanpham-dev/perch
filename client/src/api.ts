@@ -1100,6 +1100,13 @@ export function unsubscribePush(endpoint: string): Promise<void> {
   });
 }
 
+// Native (Android app) push registration status (plans/android-app.md T3.1).
+// The app registers its FCM token with this server itself; Settings only asks
+// whether this install's device ID is currently registered.
+export function fetchFcmPushStatus(deviceId: string): Promise<{ registered: boolean }> {
+  return request(`/api/push/fcm/status?deviceId=${encodeURIComponent(deviceId)}`);
+}
+
 // What a path means to this server - file or folder, its project, a line -
 // for the desktop app's perch:// links and `perch-desktop` (server
 // openTarget.ts). Rejects with a 404 for a path that doesn't exist.

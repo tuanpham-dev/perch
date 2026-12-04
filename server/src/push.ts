@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import webpush from "web-push";
 import { configDir } from "./configDir.js";
+import { sendFcmData } from "./fcm.js";
 import { broadcastAlert } from "./openUrl.js";
 
 // VAPID keys + push subscriptions, stored beside settings.json in the same
@@ -16,10 +17,22 @@ export interface PushSubscriptionRecord {
   keys: { p256dh: string; auth: string };
 }
 
+// A native (Android/FCM) device registered against this server. `serverUrl`
+// is the Perch server URL the app connected to — it goes into the FCM data
+// payload so a tapped notification re-opens the right saved server, and it
+// survives reverse proxies where the request Host may be internal.
+export interface FcmTokenRecord {
+  token: string;
+  serverUrl: string;
+  deviceId: string;
+  createdAt: number;
+}
+
 interface PushDoc {
   vapidPublicKey: string;
   vapidPrivateKey: string;
   subscriptions: PushSubscriptionRecord[];
+  fcmTokens: FcmTokenRecord[];
 }
 
 function isPushDoc(value: unknown): value is PushDoc {
@@ -51,6 +64,10 @@ async function loadOrInit(): Promise<PushDoc> {
   try {
     const parsed: unknown = JSON.parse(await readFile(pushPath, "utf8"));
     if (isPushDoc(parsed)) {
+      // push.json files written before native tokens existed have no
+      // fcmTokens field — normalize rather than reject, so old installs
+      // keep working (same for a hand-edited non-array value).
+      if (!Array.isArray(parsed.fcmTokens)) parsed.fcmTokens = [];
       cached = parsed;
       return cached;
     }
@@ -58,7 +75,12 @@ async function loadOrInit(): Promise<PushDoc> {
     // Missing or corrupt file — generate fresh VAPID keys below.
   }
   const keys = webpush.generateVAPIDKeys();
-  const doc: PushDoc = { vapidPublicKey: keys.publicKey, vapidPrivateKey: keys.privateKey, subscriptions: [] };
+  const doc: PushDoc = {
+    vapidPublicKey: keys.publicKey,
+    vapidPrivateKey: keys.privateKey,
+    subscriptions: [],
+    fcmTokens: [],
+  };
   await writeDoc(doc);
   cached = doc;
   return doc;
@@ -81,6 +103,44 @@ export async function removeSubscription(endpoint: string): Promise<void> {
   if (next.length === doc.subscriptions.length) return;
   doc.subscriptions = next;
   await writeDoc(doc);
+}
+
+// Native-token CRUD for the Android app (plans/android-app.md T1.1). The
+// FCM fan-out itself is wired into sendToAll separately; these are the
+// store operations the /api/push/fcm/* routes call.
+export async function addFcmToken(input: { token: string; serverUrl: string; deviceId: string }): Promise<void> {
+  const doc = await loadOrInit();
+  const existing = doc.fcmTokens.find((t) => t.token === input.token);
+  if (existing) {
+    // Re-registration (app reinstall, token refresh, server switch): refresh
+    // the mutable fields rather than duplicating the record.
+    if (existing.serverUrl === input.serverUrl && existing.deviceId === input.deviceId) return;
+    existing.serverUrl = input.serverUrl;
+    existing.deviceId = input.deviceId;
+    existing.createdAt = Date.now();
+    await writeDoc(doc);
+    return;
+  }
+  doc.fcmTokens.push({ ...input, createdAt: Date.now() });
+  await writeDoc(doc);
+}
+
+export async function removeFcmToken(token: string): Promise<void> {
+  const doc = await loadOrInit();
+  const next = doc.fcmTokens.filter((t) => t.token !== token);
+  if (next.length === doc.fcmTokens.length) return;
+  doc.fcmTokens = next;
+  await writeDoc(doc);
+}
+
+export async function hasFcmToken(deviceId: string): Promise<boolean> {
+  const doc = await loadOrInit();
+  return doc.fcmTokens.some((t) => t.deviceId === deviceId);
+}
+
+export async function fcmTokenCount(): Promise<number> {
+  const doc = await loadOrInit();
+  return doc.fcmTokens.length;
 }
 
 // Per-pane cooldown so a pane bouncing the bell repeatedly (a busy build
@@ -163,12 +223,18 @@ export async function notifyExtension(windowId: string, title: string, body: str
     try {
       const parsed: unknown = JSON.parse(await readFile(pushPath, "utf8"));
       if (!isPushDoc(parsed)) return;
+      // Same normalization loadOrInit does — a pre-fcmTokens push.json
+      // must not leave cached.fcmTokens undefined for the check below.
+      if (!Array.isArray(parsed.fcmTokens)) parsed.fcmTokens = [];
       cached = parsed;
     } catch {
       return;
     }
   }
-  if (cached.subscriptions.length === 0) return;
+  // A device with only native tokens and no browser subscriptions still
+  // gets extension pushes — the store being "empty" of web subscriptions
+  // says nothing about FCM reachability.
+  if (cached.subscriptions.length === 0 && cached.fcmTokens.length === 0) return;
   try {
     await sendToAll(JSON.stringify({ title, body, pane: windowId }));
   } catch {
@@ -178,25 +244,59 @@ export async function notifyExtension(windowId: string, title: string, body: str
 
 async function sendToAll(payload: string): Promise<void> {
   const doc = await loadOrInit();
-  if (doc.subscriptions.length === 0) return;
-  webpush.setVapidDetails("mailto:perch@localhost", doc.vapidPublicKey, doc.vapidPrivateKey);
+  if (doc.subscriptions.length === 0 && doc.fcmTokens.length === 0) return;
 
-  const stale: string[] = [];
+  if (doc.subscriptions.length > 0) {
+    webpush.setVapidDetails("mailto:perch@localhost", doc.vapidPublicKey, doc.vapidPrivateKey);
+
+    const stale: string[] = [];
+    await Promise.all(
+      doc.subscriptions.map(async (sub) => {
+        try {
+          await webpush.sendNotification(sub, payload);
+        } catch (err) {
+          // 404/410: the push service says this subscription is gone
+          // (unsubscribed elsewhere, expired) — drop it rather than retrying
+          // it forever on every future notification.
+          const statusCode = (err as { statusCode?: number }).statusCode;
+          if (statusCode === 404 || statusCode === 410) stale.push(sub.endpoint);
+        }
+      }),
+    );
+    if (stale.length > 0) {
+      doc.subscriptions = doc.subscriptions.filter((s) => !stale.includes(s.endpoint));
+      await writeDoc(doc);
+    }
+  }
+
+  // Native fan-out (plans/android-app.md T1.4): every stored FCM token gets
+  // the same notification payload plus `server` — that token's own
+  // serverUrl — so a tapped notification on the device re-opens the right
+  // Perch server. With no FCM credentials configured sendFcmData resolves
+  // "skipped" without touching the network, so this is a silent no-op.
+  let data: Record<string, string | number | boolean> = {};
+  try {
+    const parsed: unknown = JSON.parse(payload);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      data = parsed as Record<string, string | number | boolean>;
+    }
+  } catch {
+    // Payloads are built by the notify* callers as JSON; a non-JSON one
+    // still reaches web push above and FCM with just the server field.
+  }
+
+  const dead: string[] = [];
   await Promise.all(
-    doc.subscriptions.map(async (sub) => {
-      try {
-        await webpush.sendNotification(sub, payload);
-      } catch (err) {
-        // 404/410: the push service says this subscription is gone
-        // (unsubscribed elsewhere, expired) — drop it rather than retrying
-        // it forever on every future notification.
-        const statusCode = (err as { statusCode?: number }).statusCode;
-        if (statusCode === 404 || statusCode === 410) stale.push(sub.endpoint);
-      }
+    doc.fcmTokens.map(async (t) => {
+      // Only "dead" prunes — "skipped" (unconfigured/bad credentials) and
+      // "failed" (transient) leave the token for the next notification,
+      // mirroring how non-404/410 webpush errors are tolerated.
+      const result = await sendFcmData(t.token, { ...data, server: t.serverUrl });
+      if (result === "dead") dead.push(t.token);
     }),
   );
-  if (stale.length > 0) {
-    doc.subscriptions = doc.subscriptions.filter((s) => !stale.includes(s.endpoint));
+  if (dead.length > 0) {
+    doc.fcmTokens = doc.fcmTokens.filter((t) => !dead.includes(t.token));
     await writeDoc(doc);
   }
 }

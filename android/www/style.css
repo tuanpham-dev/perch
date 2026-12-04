@@ -1,0 +1,448 @@
+/* Connect screen — palette mirrors the web client's Plastic Legacy theme
+   (client/src/styles.css :root). */
+
+:root {
+  --bg: #21252b;
+  --fg: #a9b2c3;
+  --fg-bright: #d4d7d9;
+  --fg-inactive: #5f6672;
+  --panel-bg: #181a1f;
+  --border: #0d1117;
+  --input-bg: #0d1117;
+  --accent: #1085ff;
+  --button: #e06c75;
+  --error: #d74e42;
+  --hover: #a9b2c31a;
+  --selection: #a9b2c333;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, Ubuntu, "Droid Sans", sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input {
+  font-family: inherit;
+}
+
+.page {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 20px 16px calc(24px + env(safe-area-inset-bottom));
+}
+
+/* ---- Header ---- */
+
+.page-header {
+  margin: 8px 0 20px;
+}
+
+.brand {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--fg-bright);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+.tagline {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--fg-inactive);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+/* ---- Notice / error ---- */
+
+.notice {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  background: #e5c07b1a;
+  border: 1px solid #e5c07b55;
+  border-radius: 6px;
+  color: #e5c07b;
+  font-size: 13px;
+}
+
+.error {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: #d74e4222;
+  border: 1px solid #d74e4266;
+  border-radius: 6px;
+  color: var(--error);
+  font-size: 13px;
+  word-break: break-word;
+}
+
+/* ---- Form ---- */
+
+.field {
+  display: block;
+  margin-bottom: 14px;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-inactive);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+.field-label em {
+  font-style: normal;
+  color: var(--fg-inactive);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
+.input {
+  display: block;
+  width: 100%;
+  padding: 11px 12px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--fg-bright);
+  font-size: 15px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.input::placeholder {
+  color: var(--fg-inactive);
+}
+
+.input:focus {
+  border-color: var(--accent);
+}
+
+.field-hint {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--fg-inactive);
+}
+
+.field-hint code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color: var(--fg);
+}
+
+/* ---- Notifications toggle ---- */
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 18px;
+  padding: 10px 12px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.toggle-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.toggle-label {
+  font-size: 14px;
+  color: var(--fg-bright);
+  font-weight: 600;
+}
+
+.toggle-hint {
+  font-size: 12px;
+  color: var(--fg-inactive);
+}
+
+.toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  position: relative;
+  width: 44px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--fg-inactive);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.toggle:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.toggle:checked::after {
+  transform: translateX(20px);
+  background: #ffffff;
+}
+
+/* ---- Buttons ---- */
+
+.button {
+  display: block;
+  width: 100%;
+  padding: 13px 16px;
+  border: none;
+  border-radius: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.15s ease, opacity 0.15s ease;
+}
+
+.button:active {
+  filter: brightness(1.15);
+}
+
+.button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.button.primary {
+  background: var(--button);
+  color: #ffffff;
+}
+
+.button.ghost {
+  background: transparent;
+  color: var(--fg-inactive);
+  border: 1px solid var(--border);
+  font-weight: 400;
+  padding: 8px 12px;
+  font-size: 13px;
+  width: auto;
+}
+
+.button.ghost:hover,
+.button.ghost:focus-visible {
+  color: var(--error);
+  border-color: var(--error);
+}
+
+/* ---- Saved servers ---- */
+
+.saved-section {
+  margin-top: 28px;
+}
+
+.saved-title {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-inactive);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+.server-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.server-row {
+  display: flex;
+  align-items: stretch;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.server-row.active {
+  border-color: var(--accent);
+}
+
+.server-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  background: none;
+  border: none;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.server-main:active {
+  background: var(--hover);
+}
+
+.server-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.server-url {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 14px;
+  color: var(--fg-bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.server-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--fg-inactive);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+.badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--fg-inactive);
+}
+
+.badge.active {
+  background: #1085ff33;
+  color: var(--accent);
+}
+
+.badge.muted {
+  color: var(--fg-inactive);
+  opacity: 0.7;
+}
+
+.server-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-left: 1px solid var(--border);
+}
+
+.row-notify-toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  position: relative;
+  transition: background 0.15s ease;
+}
+
+.row-notify-toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--fg-inactive);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.row-notify-toggle:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.row-notify-toggle:checked::after {
+  transform: translateX(16px);
+  background: #ffffff;
+}
+
+.row-notify-toggle:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.remove-button {
+  appearance: none;
+  -webkit-appearance: none;
+  background: none;
+  border: none;
+  color: var(--fg-inactive);
+  font-size: 16px;
+  line-height: 1;
+  padding: 4px 6px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.remove-button:hover,
+.remove-button:focus-visible {
+  color: var(--error);
+  background: var(--hover);
+}
+
+.remove-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.empty {
+  margin: 0;
+  padding: 14px 12px;
+  background: var(--panel-bg);
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--fg-inactive);
+  font-size: 13px;
+  text-align: center;
+}
