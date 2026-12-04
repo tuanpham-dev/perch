@@ -108,9 +108,9 @@ Saved servers appear in the list with their name and URL; tap one to switch,
 or remove it. The last-used server reconnects on launch. Once connected, a
 compact top bar shows the active server's name and a **Change server** link
 that returns to the connect screen; the hardware back chain and the
-`perch://servers` link do the same. The chevron at the bar's right collapses
-it to a small handle above the page — tap the handle to bring it back, and
-the app remembers the choice across launches.
+`perch://servers` link do the same. The chevron at the bar's right hides the
+bar completely, leaving a small floating handle over the page — tap it to
+bring the bar back, and the app remembers the choice across launches.
 
 ### Notifications
 

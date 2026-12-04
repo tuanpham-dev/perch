@@ -67,6 +67,7 @@ class MainActivity : BridgeActivity() {
     private var topBarName: TextView? = null
     private var topBarExpandedRow: View? = null
     private var topBarCollapsedRow: View? = null
+    private var topBarDivider: View? = null
     private var topBarIsCollapsed = false
     private var statusBarInset = 0
 
@@ -359,18 +360,21 @@ class MainActivity : BridgeActivity() {
         row.addView(collapse, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         topBarExpandedRow = row
 
-        // Collapsed state: a 22 dp strip whose small pill is the whole tap
-        // target, so the bar gives its space back but stays one tap away.
+        // Collapsed state: the bar is hidden completely, leaving only a small
+        // floating pill over the page. It is absolute (no layout space) so the
+        // WebView keeps the full screen; only the pill intercepts taps.
         val expand = TextView(this).apply {
             text = "▾"
-            setTextColor(Color.parseColor("#a9b2c3"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(Color.parseColor("#d4d7d9"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             gravity = Gravity.CENTER
-            setPadding(dp(16), dp(1), dp(16), dp(1))
+            setPadding(dp(20), dp(3), dp(20), dp(3))
             background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#21252b"))
+                cornerRadius = dp(13).toFloat()
+                setColor(Color.parseColor("#E621252B"))
+                setStroke(dp(1), Color.parseColor("#33FFFFFF"))
             }
+            elevation = dp(4).toFloat()
             isClickable = true
             isFocusable = true
             contentDescription = "Expand server bar"
@@ -380,10 +384,10 @@ class MainActivity : BridgeActivity() {
         val collapsedRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#181a1f"))
             addView(expand, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            isClickable = true
-            setOnClickListener { setTopBarCollapsed(false) }
+            // Transparent and not clickable: only the pill takes touches, so
+            // the client's own top bar underneath stays usable.
+            isClickable = false
         }
         topBarCollapsedRow = collapsedRow
 
@@ -392,12 +396,14 @@ class MainActivity : BridgeActivity() {
         collapsedRow.visibility = if (topBarIsCollapsed) View.VISIBLE else View.GONE
 
         val divider = View(this).apply { setBackgroundColor(Color.parseColor("#0d1117")) }
+        topBarDivider = divider
+        divider.visibility = if (topBarIsCollapsed) View.GONE else View.VISIBLE
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
-            addView(collapsedRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(22)))
+            addView(collapsedRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
         }
         topBar = bar
@@ -422,8 +428,8 @@ class MainActivity : BridgeActivity() {
         ViewCompat.requestApplyInsets(root)
     }
 
-    /** Height of the visible chrome, excluding the status-bar inset. */
-    private fun topBarHeight(): Int = dp(if (topBarIsCollapsed) 23 else 37)
+    /** Height of the expanded bar, excluding the status-bar inset. */
+    private fun topBarHeight(): Int = dp(37)
 
     /** Collapse/expand the bar and persist the choice across launches. */
     private fun setTopBarCollapsed(collapsed: Boolean) {
@@ -431,6 +437,7 @@ class MainActivity : BridgeActivity() {
         prefs.setTopBarCollapsed(collapsed)
         topBarExpandedRow?.visibility = if (collapsed) View.GONE else View.VISIBLE
         topBarCollapsedRow?.visibility = if (collapsed) View.VISIBLE else View.GONE
+        topBarDivider?.visibility = if (collapsed) View.GONE else View.VISIBLE
         applyTopBarLayout()
     }
 
@@ -458,7 +465,8 @@ class MainActivity : BridgeActivity() {
         }
         val webView = bridge.webView ?: return
         val lp = webView.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-        lp.topMargin = if (visible) statusBarInset + topBarHeight() else 0
+        // Collapsed: the handle floats over a full-screen WebView.
+        lp.topMargin = if (visible && !topBarIsCollapsed) statusBarInset + topBarHeight() else 0
         webView.layoutParams = lp
     }
 
