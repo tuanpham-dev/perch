@@ -81,11 +81,27 @@ pub fn show_launcher(app: &AppHandle) {
         return;
     }
     let (width, height) = fit_to_screen(app, 560.0, 480.0);
-    let _ = WebviewWindowBuilder::new(app, LAUNCHER, WebviewUrl::App("index.html".into()))
+    if let Ok(window) = WebviewWindowBuilder::new(app, LAUNCHER, WebviewUrl::App("index.html".into()))
         .title("Perch")
         .inner_size(width, height)
         .min_inner_size(420.0_f64.min(width), 320.0_f64.min(height))
-        .build();
+        .build()
+    {
+        apply_window_icon(app, &window);
+    }
+}
+
+/// Windows (and some Linux WMs) read the Alt+Tab / window-switcher icon from
+/// `WM_SETICON`, which Tauri doesn't apply to windows it creates from code.
+/// Set the same icon the tray uses so a frameless Perch window isn't shown
+/// with a blank/default icon. macOS has no per-window icon.
+fn apply_window_icon(app: &AppHandle, window: &WebviewWindow) {
+    #[cfg(not(target_os = "macos"))]
+    if let Some(icon) = app.default_window_icon().cloned() {
+        let _ = window.set_icon(icon);
+    }
+    #[cfg(target_os = "macos")]
+    let _ = (app, window);
 }
 
 /// A window's first size (logical pixels), shrunk to fit the primary
@@ -241,7 +257,8 @@ fn build_server_window(app: &AppHandle, entry: &ServerEntry) -> tauri::Result<()
         .inner_size(width, height)
         .min_inner_size(640.0_f64.min(width), 400.0_f64.min(height));
     let builder = configure(app, builder, entry, &origin, is_local);
-    builder.build()?;
+    let window = builder.build()?;
+    apply_window_icon(app, &window);
     Ok(())
 }
 
@@ -322,7 +339,10 @@ fn configure<'a>(
             }
             let child = configure(&popup_app, child, &popup_entry, &popup_origin, popup_entry.kind == ServerKind::Local);
             match child.build() {
-                Ok(window) => NewWindowResponse::Create { window },
+                Ok(window) => {
+                    apply_window_icon(&popup_app, &window);
+                    NewWindowResponse::Create { window }
+                }
                 Err(_) => NewWindowResponse::Deny,
             }
         })
