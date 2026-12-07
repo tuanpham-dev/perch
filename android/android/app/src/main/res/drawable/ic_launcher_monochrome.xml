@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon (Android 13+) layer: the same ">_" glyph, placed exactly
+     where ic_launcher_foreground draws it (the 512px tile scaled to 80% of
+     the 108dp canvas and centered: 640-unit viewport, +64 offset). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="640"
+    android:viewportHeight="640">
+    <group
+        android:translateX="64"
+        android:translateY="64">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M84,207.5 L190,245 L190,280 L84,318.5 L84,295 L167.5,262.5 L84,231 Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M199,345 L325,345 L325,354 L199,354 Z" />
+    </group>
+</vector>

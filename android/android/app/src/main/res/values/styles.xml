@@ -16,7 +16,13 @@
     </style>
 
 
+    <!-- Launch theme. Android 8-11 show @drawable/splash (the app icon on the
+         icon's #21252b tile color); Android 12+ draw the system splash from
+         the adaptive launcher icon on the same color. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
+        <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>

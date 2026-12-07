@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar notification icon: the ">_" glyph from the desktop/web icon
+     (desktop/src-tauri/icons/icon.png, traced in its 512px coordinates),
+     centered. Android draws small icons from alpha only, so the full-color
+     launcher tile would show as a plain white square. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="262"
+    android:viewportHeight="262">
+    <group
+        android:translateX="-73.5"
+        android:translateY="-149.5">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M84,207.5 L190,245 L190,280 L84,318.5 L84,295 L167.5,262.5 L84,231 Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M199,345 L325,345 L325,354 L199,354 Z" />
+    </group>
+</vector>
