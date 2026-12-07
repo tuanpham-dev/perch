@@ -3,6 +3,19 @@
 What changed in each Perch release. The newest is first; each entry is
 drafted from the commit subjects by `npm run release`, then edited.
 
+## 0.13.0 - 2026-12-07
+
+- **Perch for Android.** A new app (`android/`, see docs/ANDROID.md) keeps a
+  list of your Perch servers, opens them full screen with a compact,
+  collapsible server bar, and gets native notifications through Firebase
+  Cloud Messaging, so bells, finished commands and extension alerts reach the
+  phone. To send them, set `FCM_SERVICE_ACCOUNT_FILE` on the server (see
+  docs/DEPLOYMENT.md). Registration also works behind a reverse proxy that
+  rewrites the Host header.
+- The desktop app asks where to save each download instead of saving it
+  silently to Downloads.
+- The desktop app shows its icon in the Windows window switcher.
+
 ## 0.12.0 - 2026-11-26
 
 - **Relay: Perch on different machines can now find and message each other.**
