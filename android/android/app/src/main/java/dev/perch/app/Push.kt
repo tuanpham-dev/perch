@@ -1,7 +1,9 @@
 package dev.perch.app
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
+import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
@@ -28,7 +30,13 @@ object Push {
         Thread(runnable, "perch-push").apply { isDaemon = true }
     }
 
+    /** Minimum gap between server-side registration checks (app resumes). */
+    private const val VERIFY_INTERVAL_MS = 5 * 60 * 1000L
+
     private val api = ApiClient()
+
+    /** Executor-thread only: when [verifyRegistration] last asked the server. */
+    private var lastVerifiedAt = 0L
 
     @Volatile private var appContext: Context? = null
     @Volatile private var backend: PushBackend? = null
@@ -80,6 +88,50 @@ object Push {
     fun syncRegistration() {
         executor.execute {
             appContext?.let { reconcile(Prefs(it)) }
+        }
+    }
+
+    /**
+     * Called when the app comes to the foreground. Local prefs alone can't
+     * tell whether the server still holds our token — it may have pruned it,
+     * lost or reset push.json, been reinstalled, or been offline when we last
+     * tried to register. So: retry a register that never succeeded, and (at
+     * most every [VERIFY_INTERVAL_MS]) ask the active server's
+     * `/api/push/fcm/status`; when it answers `registered:false`, forget the
+     * local record and register again.
+     */
+    fun verifyRegistration() {
+        executor.execute {
+            val context = appContext ?: return@execute
+            if (backend == null) return@execute
+            val prefs = Prefs(context)
+            val token = prefs.fcmToken() ?: return@execute
+            val active = prefs.activeServer()
+            if (active == null || !active.notificationsEnabled) return@execute
+
+            val upToDate = prefs.registeredFcmServerUrl() == active.url &&
+                prefs.registeredFcmToken() == token
+            if (!upToDate) {
+                // A previous register failed (or never ran) — try again.
+                reconcile(prefs)
+                return@execute
+            }
+
+            val now = SystemClock.elapsedRealtime()
+            if (lastVerifiedAt != 0L && now - lastVerifiedAt < VERIFY_INTERVAL_MS) return@execute
+            val status = api.fcmStatus(active.url, active.token, prefs.deviceId())
+            if (!status.ok) return@execute // offline/unauthorized: try on a later resume
+            lastVerifiedAt = now
+            val registered = try {
+                JSONObject(status.body).optBoolean("registered", true)
+            } catch (e: Exception) {
+                true
+            }
+            if (!registered) {
+                Log.i(TAG, "${active.url} no longer has this device's FCM token; registering again")
+                prefs.setFcmRegistration(null, null)
+                registerWithRetry(prefs, active, token)
+            }
         }
     }
 

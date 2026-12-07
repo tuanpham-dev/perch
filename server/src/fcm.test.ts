@@ -117,13 +117,13 @@ describe("sendFcmData", () => {
     });
   });
 
-  it("reports dead tokens for UNREGISTERED / NOT_FOUND / INVALID_ARGUMENT", async () => {
+  it("reports dead tokens for UNREGISTERED / NOT_FOUND", async () => {
     process.env.FCM_SERVICE_ACCOUNT_JSON = JSON.stringify(SERVICE_ACCOUNT);
     const { sendFcmData } = await loadFcm();
 
     for (const [status, httpStatus, errorCode] of [
       ["NOT_FOUND", 404, "UNREGISTERED"],
-      ["INVALID_ARGUMENT", 400, undefined],
+      ["NOT_FOUND", 404, undefined],
     ] as const) {
       vi.stubGlobal(
         "fetch",
@@ -131,6 +131,28 @@ describe("sendFcmData", () => {
       );
       await expect(sendFcmData("tok", {})).resolves.toBe("dead");
     }
+  });
+
+  it("treats INVALID_ARGUMENT as a failed message, not a dead token", async () => {
+    // FCM returns INVALID_ARGUMENT for an oversized or malformed message too;
+    // the same payload goes to every token, so pruning on it would drop
+    // every registered device at once.
+    process.env.FCM_SERVICE_ACCOUNT_JSON = JSON.stringify(SERVICE_ACCOUNT);
+    const { sendFcmData } = await loadFcm();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(fcmError("INVALID_ARGUMENT", 400)), { status: 400 })));
+    await expect(sendFcmData("tok", {})).resolves.toBe("failed");
+  });
+
+  it("shortens long text fields so the payload stays under FCM's 4 KB limit", async () => {
+    process.env.FCM_SERVICE_ACCOUNT_JSON = JSON.stringify(SERVICE_ACCOUNT);
+    const fetchMock = stubFetch();
+    const { sendFcmData } = await loadFcm();
+
+    await sendFcmData("tok", { title: "perch", body: "x".repeat(5000) });
+    const body = JSON.parse(fetchMock.mock.calls[0]![1]!.body as string);
+    expect(body.message.data.title).toBe("perch");
+    expect(body.message.data.body.length).toBe(1000);
+    expect(body.message.data.body.endsWith("…")).toBe(true);
   });
 
   it("warns once and skips future sends when credentials can't mint a token", async () => {
@@ -170,5 +192,35 @@ describe("sendFcmData", () => {
     // Latched: the next send doesn't even reach fetch.
     await expect(sendFcmData("tok", {})).resolves.toBe("skipped");
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a credential set that failed auth once the retry window passes", async () => {
+    process.env.FCM_SERVICE_ACCOUNT_JSON = JSON.stringify(SERVICE_ACCOUNT);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const { sendFcmData } = await loadFcm();
+
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(fcmError("PERMISSION_DENIED", 403)), { status: 403 })));
+    await expect(sendFcmData("tok", {})).resolves.toBe("skipped");
+
+    // The cause was fixed outside Perch (e.g. the FCM role granted).
+    const fetchMock = stubFetch();
+    now.mockReturnValue(1_000_000 + 60_000);
+    await expect(sendFcmData("tok", {})).resolves.toBe("skipped");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    now.mockReturnValue(1_000_000 + 11 * 60_000);
+    await expect(sendFcmData("tok", {})).resolves.toBe("sent");
+  });
+
+  it("warns again for a different credential problem", async () => {
+    process.env.FCM_SERVICE_ACCOUNT_JSON = "{not json";
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { sendFcmData } = await loadFcm();
+
+    await sendFcmData("tok", {});
+    process.env.FCM_SERVICE_ACCOUNT_JSON = JSON.stringify({ project_id: "p" });
+    await sendFcmData("tok", {});
+    expect(warn).toHaveBeenCalledTimes(2);
   });
 });

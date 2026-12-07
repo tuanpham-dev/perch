@@ -11,15 +11,30 @@ import { JWT } from "google-auth-library";
 // before native tokens existed.
 //
 // Credential or auth failures are treated as configuration errors, not
-// per-message failures: they warn once per process, latch the offending
-// credential set as bad, and skip future sends until the env changes — a
-// revoked key shouldn't spam the log on every bell.
+// per-message failures: they warn once per distinct cause, latch the
+// offending credential set as bad, and skip future sends until the env
+// changes (or, for auth rejections, until AUTH_RETRY_MS passes) — a revoked
+// key shouldn't spam the log on every bell.
 
 const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 
 // FCM's documented "this token will never work again" signals: the send is
-// pointless to retry and the caller should drop the token.
-const DEAD_TOKEN_CODES = new Set(["UNREGISTERED", "NOT_FOUND", "INVALID_ARGUMENT"]);
+// pointless to retry and the caller should drop the token. INVALID_ARGUMENT is
+// deliberately absent: FCM also returns it for a bad *message* (payload over
+// 4 KB, reserved key), and since the same payload goes to every token,
+// treating it as dead would prune every registered device at once.
+const DEAD_TOKEN_CODES = new Set(["UNREGISTERED", "NOT_FOUND"]);
+
+// FCM rejects data payloads over 4096 bytes. Free-text fields are trimmed to
+// this many characters before sending so a long extension message still
+// arrives (shortened) instead of failing for every device.
+const MAX_TEXT_FIELD_CHARS = 1000;
+
+// How long a credential set that failed *authentication* (token mint or a
+// 401/403 from FCM) stays disabled before the next send retries it. Fixing the
+// cause outside Perch (enabling the FCM API, granting the role) then recovers
+// without a restart, while a revoked key still only costs one try per window.
+const AUTH_RETRY_MS = 10 * 60 * 1000;
 // 401/403 (and their error.status spellings) mean our credentials are bad,
 // not that this one message failed — same handling as a token-mint failure.
 const AUTH_ERROR_CODES = new Set(["UNAUTHENTICATED", "PERMISSION_DENIED"]);
@@ -38,22 +53,40 @@ type Resolved =
   | { kind: "bad" }
   | { kind: "ok"; key: string; projectId: string; credentials: ServiceAccount };
 
-let warnedBadConfig = false;
-// The raw credential blob that failed — sends for a *different* credential
-// set (env fixed and server reloaded, or tests) are not suppressed by it.
-let badConfigKey: string | undefined;
+// Warning keys (credential set + reason) already logged, so each distinct
+// problem is reported once rather than on every send.
+const warned = new Set<string>();
+// The raw credential blob that failed auth, and when — sends for a
+// *different* credential set (env fixed, or tests) are not suppressed by it,
+// and the same set is retried after AUTH_RETRY_MS.
+let badAuth: { key: string; at: number } | undefined;
 let authCache: { key: string; auth: JWT } | undefined;
 
-function warnBadConfig(reason: string): void {
-  if (warnedBadConfig) return;
-  warnedBadConfig = true;
-  console.warn(`perch push: FCM delivery disabled for this process — ${reason}`);
+function warnBadConfig(key: string, reason: string): void {
+  const warnKey = `${key}\u0000${reason}`;
+  if (warned.has(warnKey)) return;
+  warned.add(warnKey);
+  console.warn(`perch push: FCM delivery disabled — ${reason}`);
 }
 
+// Unusable config (unreadable file, bad JSON, missing fields): resolveConfig
+// re-reads it on every send, so fixing it takes effect on the next one.
 function markBad(key: string, reason: string): Resolved {
-  badConfigKey = key;
-  warnBadConfig(reason);
+  warnBadConfig(key, reason);
   return { kind: "bad" };
+}
+
+function markAuthBad(key: string, reason: string): void {
+  badAuth = { key, at: Date.now() };
+  warnBadConfig(key, reason);
+}
+
+function authLatched(key: string): boolean {
+  if (badAuth?.key !== key) return false;
+  if (Date.now() - badAuth.at < AUTH_RETRY_MS) return true;
+  // Retry window passed — let this send try again (and re-latch on failure).
+  badAuth = undefined;
+  return false;
 }
 
 async function resolveConfig(): Promise<Resolved> {
@@ -91,7 +124,7 @@ async function resolveConfig(): Promise<Resolved> {
 }
 
 async function mintAccessToken(config: Extract<Resolved, { kind: "ok" }>): Promise<string | null> {
-  if (badConfigKey === config.key) return null;
+  if (authLatched(config.key)) return null;
   if (authCache?.key !== config.key) {
     authCache = {
       key: config.key,
@@ -110,7 +143,7 @@ async function mintAccessToken(config: Extract<Resolved, { kind: "ok" }>): Promi
     if (!token) throw new Error("google-auth-library returned no access token");
     return token;
   } catch (err) {
-    markBad(config.key, `could not obtain an FCM access token: ${(err as Error).message}`);
+    markAuthBad(config.key, `could not obtain an FCM access token: ${(err as Error).message}`);
     return null;
   }
 }
@@ -141,7 +174,10 @@ export async function sendFcmData(token: string, data: Record<string, string | n
   if (!accessToken) return "skipped";
 
   const stringData: Record<string, string> = {};
-  for (const [key, value] of Object.entries(data)) stringData[key] = String(value);
+  for (const [key, value] of Object.entries(data)) {
+    const text = String(value);
+    stringData[key] = text.length > MAX_TEXT_FIELD_CHARS ? `${text.slice(0, MAX_TEXT_FIELD_CHARS - 1)}…` : text;
+  }
 
   let res: Response;
   try {
@@ -170,7 +206,7 @@ export async function sendFcmData(token: string, data: Record<string, string | n
   const codes = errorCodes(body);
   if (codes.some((code) => DEAD_TOKEN_CODES.has(code))) return "dead";
   if (res.status === 401 || res.status === 403 || codes.some((code) => AUTH_ERROR_CODES.has(code))) {
-    markBad(config.key, `FCM rejected the request as unauthorized (${res.status})`);
+    markAuthBad(config.key, `FCM rejected the request as unauthorized (${res.status})`);
     return "skipped";
   }
   return "failed";

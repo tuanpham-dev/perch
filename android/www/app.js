@@ -190,13 +190,17 @@
 
       main.addEventListener("click", function () {
         main.disabled = true;
-        call("setActiveServer", server.url).then(function (res) {
+        // openServer loads the server natively with its stored token, which
+        // the bridge never hands to the page. Older shells without it fall
+        // back to activating and navigating without the token.
+        var hasOpen = native() && typeof native().openServer === "function";
+        call(hasOpen ? "openServer" : "setActiveServer", server.url).then(function (res) {
           if (res && res.ok === false) {
             main.disabled = false;
             showError(res.error || "Failed to switch server.");
             return;
           }
-          navigateTo(server.url, null);
+          if (!hasOpen) navigateTo(server.url, null);
         });
       });
 

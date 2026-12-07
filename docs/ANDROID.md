@@ -122,6 +122,10 @@ it belongs to and is subtitled with that server's saved name, so tapping it
 opens the app on the right saved server; it falls back to the active server,
 or the connect screen when there is none.
 
+Each time the app comes to the foreground it retries a registration that
+failed, and (at most every five minutes) asks the active server whether it
+still has this device's token, registering again if the server lost it.
+
 Inside the app, **Settings → Behavior → Push notifications** shows this
 device's native state instead of the browser's "not supported" message.
 Toggling it changes the per-server preference and waits for the app to
@@ -163,3 +167,8 @@ register or unregister.
   only whether a token exists.
 - `perchNative` is injected only into the app's own WebView, and the client
   uses it only to read the device ID and the per-server notifications flag.
+  The WebView can still show other sites (a link tapped in a terminal), so
+  every bridge call checks the calling page's origin: only the bundled
+  connect page can list, add, remove or switch servers; the active server can
+  read and toggle its own notifications; other saved servers can read the
+  device ID; any other site is refused.

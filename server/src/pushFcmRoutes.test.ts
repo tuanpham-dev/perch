@@ -89,6 +89,27 @@ describe("POST /api/push/fcm/register", () => {
     expect(await hasFcmToken("device-2")).toBe(false);
   });
 
+  it("accepts the public host a reverse proxy forwarded", async () => {
+    // cloudflared/Caddy rewrite Host to localhost; the public name the app
+    // used only shows up in X-Forwarded-Host and is not in ALLOWED_HOSTS.
+    const res = await fetch(`${base}/push/fcm/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-host": "perch.example.com" },
+      body: JSON.stringify({ token: "fcm-tok-proxy", serverUrl: "https://perch.example.com", deviceId: "device-proxy" }),
+    });
+    expect(res.status).toBe(204);
+    expect(await hasFcmToken("device-proxy")).toBe(true);
+  });
+
+  it("survives concurrent registrations writing push.json", async () => {
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        post(`${base}/push/fcm/register`, { token: `fcm-tok-c${i}`, serverUrl: "http://localhost:3001", deviceId: `device-c${i}` }),
+      ),
+    );
+    expect(results.map((r) => r.status)).toEqual(Array(8).fill(204));
+  });
+
   it("rejects a non-http(s) serverUrl even with a recognized host", async () => {
     const res = await post(`${base}/push/fcm/register`, {
       token: "fcm-tok-bad",

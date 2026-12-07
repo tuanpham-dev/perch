@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -24,6 +25,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.getcapacitor.BridgeActivity
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 /**
  * Single-activity host for the Perch Android shell (T2.4).
@@ -113,6 +116,16 @@ class MainActivity : BridgeActivity() {
                 Push.syncRegistration()
             }
         }
+        // The bridge is visible to every page the WebView loads; it checks
+        // the calling page's origin against these before doing anything.
+        perchBridge.appOrigin = appOrigin
+        perchBridge.pageUrl = { currentPageUrl() }
+        perchBridge.openServerHandler = { entry ->
+            runOnUiThread {
+                errorView?.visibility = View.GONE
+                bridge.webView?.loadUrl(serverEntryUrl(entry))
+            }
+        }
         Push.init(this)
         requestNotificationPermission()
 
@@ -163,6 +176,31 @@ class MainActivity : BridgeActivity() {
             routeFromNotification(intent.getStringExtra(NotificationHelper.EXTRA_SERVER))
         } else {
             pendingNotificationServer = intent.getStringExtra(NotificationHelper.EXTRA_SERVER)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Re-check with the active server that it still holds our FCM token
+        // (it may have pruned it, lost push.json, or been offline when we
+        // registered) and retry a failed register.
+        Push.verifyRegistration()
+    }
+
+    /**
+     * The WebView's main-frame URL, read on the UI thread. Bridge methods run
+     * on the JavaBridge thread, so hop over and wait briefly; a timeout or a
+     * missing WebView yields null, which the bridge treats as "not allowed".
+     */
+    private fun currentPageUrl(): String? {
+        val webView = bridge?.webView ?: return null
+        if (Looper.myLooper() == Looper.getMainLooper()) return webView.url
+        val task = FutureTask { webView.url }
+        runOnUiThread(task)
+        return try {
+            task.get(2, TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            null
         }
     }
 

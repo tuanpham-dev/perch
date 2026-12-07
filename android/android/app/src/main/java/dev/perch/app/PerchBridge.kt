@@ -1,6 +1,7 @@
 package dev.perch.app
 
 import android.content.Context
+import android.net.Uri
 import android.webkit.JavascriptInterface
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,11 +24,26 @@ import org.json.JSONObject
  *  - `removeServer(url): String`        → `{ok:true}` / `{ok:false, error}`.
  *  - `setActiveServer(url): String`     → `{ok:true}` / `{ok:false, error}`.
  *      Only already-saved servers can become active.
+ *  - `openServer(url): String`          → makes a saved server active and loads
+ *      it natively, with its stored token appended (the page never sees the
+ *      token). `{ok:true}` / `{ok:false, error}`.
  *  - `deviceId(): String`               → stable UUID for this install.
  *  - `notificationsEnabled(): String`   → JSON `{enabled, serverUrl}` for the
  *      **active** server (`serverUrl` null / `enabled` false when none).
  *  - `setNotificationsEnabled(enabled): String` → toggles the flag on the
  *      **active** server; `{ok:true, ...}` / `{ok:false, error}`.
+ *
+ * IMPORTANT — callers: `addJavascriptInterface` exposes this object to EVERY
+ * page the WebView loads, including any third-party page a link leads to.
+ * Each method therefore checks the calling page's origin ([pageUrl]):
+ *  - the bundled app origin (the connect page) may call everything;
+ *  - a saved server's origin may only read [deviceId], and only the ACTIVE
+ *    server's origin may read/flip its notifications toggle (what the remote
+ *    client's Settings needs);
+ *  - any other origin gets `{ok:false, error:"not allowed"}` (`""` / `[]`
+ *    for the non-JSON-object methods).
+ * The check is by main-frame URL, so an iframe inside a trusted page shares
+ * that page's access.
  *
  * IMPORTANT — threading: @JavascriptInterface methods run on a private
  * "JavaBridge" background thread, NOT the main thread. They do no network I/O.
@@ -45,6 +61,30 @@ class PerchBridge(context: Context) {
     /** Set by T2.5 (FCM registration). Null = push side-effects disabled. */
     var listener: Listener? = null
 
+    /**
+     * Returns the WebView's current main-frame URL (the page making the call).
+     * Set by MainActivity; null (or a null result) denies every call.
+     */
+    var pageUrl: (() -> String?)? = null
+
+    /** scheme://host[:port] of the bundled connect page. */
+    var appOrigin: String? = null
+
+    /** Loads a saved server natively (token appended). Set by MainActivity. */
+    var openServerHandler: ((ServerEntry) -> Unit)? = null
+
+    private enum class Caller { APP, ACTIVE_SERVER, SAVED_SERVER, OTHER }
+
+    private fun caller(): Caller {
+        val origin = originOf(pageUrl?.invoke()) ?: return Caller.OTHER
+        if (origin == originOf(appOrigin)) return Caller.APP
+        if (origin == originOf(prefs.activeUrl())) return Caller.ACTIVE_SERVER
+        if (prefs.servers().any { originOf(it.url) == origin }) return Caller.SAVED_SERVER
+        return Caller.OTHER
+    }
+
+    private fun appOnly(): Boolean = caller() == Caller.APP
+
     interface Listener {
         /** Per-server notifications toggle flipped via the bridge or connect page. */
         fun onNotificationsToggled(server: ServerEntry, enabled: Boolean)
@@ -60,6 +100,7 @@ class PerchBridge(context: Context) {
 
     @JavascriptInterface
     fun listServers(): String {
+        if (!appOnly()) return "[]"
         val active = prefs.activeUrl()
         val array = JSONArray()
         for (entry in prefs.servers()) {
@@ -70,6 +111,7 @@ class PerchBridge(context: Context) {
 
     @JavascriptInterface
     fun saveServer(json: String): String {
+        if (!appOnly()) return denied()
         val obj = try {
             JSONObject(json)
         } catch (e: Exception) {
@@ -79,7 +121,12 @@ class PerchBridge(context: Context) {
         if (url.isBlank()) return error("missing url")
 
         val tokenProvided = obj.has("token")
-        val token = if (tokenProvided) obj.optString("token", "").ifBlank { null } else null
+        // optString turns a JSON null into the text "null" — check isNull first.
+        val token = if (tokenProvided && !obj.isNull("token")) {
+            obj.optString("token", "").ifBlank { null }
+        } else {
+            null
+        }
         val notifications = if (obj.has("notificationsEnabled")) {
             obj.optBoolean("notificationsEnabled", true)
         } else {
@@ -114,6 +161,7 @@ class PerchBridge(context: Context) {
 
     @JavascriptInterface
     fun removeServer(url: String): String {
+        if (!appOnly()) return denied()
         val normalized = Prefs.normalizeUrl(url)
         if (prefs.removeServer(normalized)) {
             listener?.onServerRemoved(normalized)
@@ -124,6 +172,7 @@ class PerchBridge(context: Context) {
 
     @JavascriptInterface
     fun setActiveServer(url: String): String {
+        if (!appOnly()) return denied()
         val normalized = Prefs.normalizeUrl(url)
         if (prefs.server(normalized) == null) return error("server not found")
         val previous = prefs.activeUrl()
@@ -135,10 +184,24 @@ class PerchBridge(context: Context) {
     }
 
     @JavascriptInterface
-    fun deviceId(): String = prefs.deviceId()
+    fun openServer(url: String): String {
+        if (!appOnly()) return denied()
+        val result = setActiveServer(url)
+        if (!JSONObject(result).optBoolean("ok")) return result
+        val entry = prefs.server(Prefs.normalizeUrl(url)) ?: return error("server not found")
+        val handler = openServerHandler ?: return error("cannot open server")
+        handler(entry)
+        return JSONObject().put("ok", true).toString()
+    }
+
+    @JavascriptInterface
+    fun deviceId(): String =
+        if (caller() == Caller.OTHER) "" else prefs.deviceId()
 
     @JavascriptInterface
     fun notificationsEnabled(): String {
+        val who = caller()
+        if (who != Caller.APP && who != Caller.ACTIVE_SERVER) return denied()
         val active = prefs.activeServer()
         return JSONObject()
             .put("enabled", active?.notificationsEnabled ?: false)
@@ -148,6 +211,8 @@ class PerchBridge(context: Context) {
 
     @JavascriptInterface
     fun setNotificationsEnabled(enabled: String): String {
+        val who = caller()
+        if (who != Caller.APP && who != Caller.ACTIVE_SERVER) return denied()
         val active = prefs.activeServer()
             ?: return error("no active server")
         val value = enabled.equals("true", ignoreCase = true) ||
@@ -169,6 +234,30 @@ class PerchBridge(context: Context) {
         .put("notificationsEnabled", entry.notificationsEnabled)
         .put("active", active)
 
+    private fun denied(): String = error("not allowed")
+
     private fun error(message: String): String =
         JSONObject().put("ok", false).put("error", message).toString()
+
+    companion object {
+        /**
+         * Lower-cased `scheme://host[:port]`, dropping a default port, or null
+         * for a URL without an http(s) scheme and host.
+         */
+        fun originOf(url: String?): String? {
+            if (url.isNullOrBlank()) return null
+            val uri = try {
+                Uri.parse(url.trim())
+            } catch (e: Exception) {
+                return null
+            }
+            val scheme = uri.scheme?.lowercase() ?: return null
+            if (scheme != "http" && scheme != "https") return null
+            val host = uri.host?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+            val port = uri.port
+            val defaultPort = if (scheme == "https") 443 else 80
+            val portPart = if (port == -1 || port == defaultPort) "" else ":$port"
+            return "$scheme://$host$portPart"
+        }
+    }
 }

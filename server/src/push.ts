@@ -45,13 +45,25 @@ function isPushDoc(value: unknown): value is PushDoc {
   );
 }
 
-async function writeDoc(doc: PushDoc): Promise<void> {
-  await mkdir(configDir, { recursive: true });
-  // Temp-then-rename so a crash mid-write can't leave a truncated file —
-  // same pattern as settingsStore.ts.
-  const tmp = `${pushPath}.${process.pid}.tmp`;
-  await writeFile(tmp, JSON.stringify(doc, null, 2));
-  await rename(tmp, pushPath);
+// Writes are queued: subscription changes, FCM register/unregister and
+// dead-token pruning inside sendToAll can overlap, and two concurrent
+// temp-then-rename writes sharing one temp path would race (the second
+// rename finds the file already moved and throws ENOENT).
+let writeQueue: Promise<void> = Promise.resolve();
+let writeSeq = 0;
+
+function writeDoc(doc: PushDoc): Promise<void> {
+  const run = writeQueue.then(async () => {
+    await mkdir(configDir, { recursive: true });
+    // Temp-then-rename so a crash mid-write can't leave a truncated file —
+    // same pattern as settingsStore.ts.
+    const tmp = `${pushPath}.${process.pid}.${++writeSeq}.tmp`;
+    await writeFile(tmp, JSON.stringify(doc, null, 2));
+    await rename(tmp, pushPath);
+  });
+  // Keep the queue alive after a failed write; the caller still sees the error.
+  writeQueue = run.catch(() => {});
+  return run;
 }
 
 // Memoized across calls within this process — subsequent calls read the

@@ -1690,11 +1690,36 @@ api.post("/push/unsubscribe", async (req, res) => {
 // Native (Android/FCM) push tokens (plans/android-app.md T1.3). The app
 // calls these over the normal authenticated /api with x-auth-token, like
 // every other route here — no auth-gate changes. register's serverUrl is
-// checked against the hosts this server itself recognizes (security.ts's
-// isAllowedHost: loopback defaults, ALLOWED_HOSTS, PROXY_DOMAIN shapes)
-// rather than the request's Host header, which a reverse proxy may rewrite
-// — and it is what the FCM payload later carries so a tapped notification
-// re-opens the right saved server.
+// what the FCM payload later carries so a tapped notification re-opens the
+// right saved server. It must name this server: a host security.ts's
+// isAllowedHost recognizes (loopback defaults, ALLOWED_HOSTS, PROXY_DOMAIN
+// shapes), or the host the app actually reached — the request's Host, or
+// X-Forwarded-Host when a reverse proxy rewrote Host to localhost.
+
+function requestHosts(req: { headers: Record<string, string | string[] | undefined> }): Set<string> {
+  const hosts = new Set<string>();
+  for (const name of ["host", "x-forwarded-host"]) {
+    const raw = req.headers[name];
+    for (const value of Array.isArray(raw) ? raw : raw ? [raw] : []) {
+      for (const part of value.split(",")) {
+        const host = part.trim().toLowerCase();
+        if (host) hosts.add(host);
+      }
+    }
+  }
+  return hosts;
+}
+
+function serverUrlNamesThisServer(serverUrl: URL, req: { headers: Record<string, string | string[] | undefined> }): boolean {
+  if (isAllowedHost(serverUrl.host)) return true;
+  const reached = requestHosts(req);
+  // URL.host drops a default port, while a Host header may carry it.
+  const defaultPort = serverUrl.protocol === "https:" ? "443" : "80";
+  return (
+    reached.has(serverUrl.host) ||
+    (serverUrl.port === "" && reached.has(`${serverUrl.hostname}:${defaultPort}`))
+  );
+}
 
 function isFcmRegisterBody(
   body: unknown,
@@ -1722,7 +1747,7 @@ api.post("/push/fcm/register", async (req, res) => {
   }
   if (
     (serverUrl.protocol !== "http:" && serverUrl.protocol !== "https:") ||
-    !isAllowedHost(serverUrl.host)
+    !serverUrlNamesThisServer(serverUrl, req)
   ) {
     res.status(400).json({ error: "serverUrl is not a host this server recognizes" });
     return;
