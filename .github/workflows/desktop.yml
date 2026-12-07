@@ -8,7 +8,8 @@
 # - build: every platform's packages, only on a vX.Y.Z release tag (attached
 #   to a draft GitHub Release "Perch X.Y.Z" whose notes are that version's
 #   CHANGELOG.md entry; a -rc/-beta tag makes a pre-release) or a manual run
-#   (uploaded as the run's artifacts) - never on an ordinary push. Each
+#   (uploaded as the run's artifacts) - never on an ordinary push. The
+#   draft release is created once by the release job, before the builds. Each
 #   platform builds on its own runner, so the bundled server's native module
 #   (node-pty) is compiled for exactly the Node it ships with. Both also
 #   sign the app's update files with the update key (repository secrets;
@@ -105,9 +106,64 @@ jobs:
         working-directory: desktop/src-tauri
         run: cargo check --release --target ${{ matrix.target }}
 
+  # The draft release every build uploads to, created once before the
+  # builds. Letting each build's tauri-action create it raced four jobs
+  # against each other, and 0.13.0's creation was refused ("Resource not
+  # accessible by integration"), most likely over the target_commitish
+  # tauri-action sends, which this plain create on the existing tag
+  # leaves out. A draft that already exists (made by hand, or by an earlier
+  # attempt of this run) is reused, so re-running failed jobs works. On a
+  # manual run there is no release and this job does nothing.
+  release:
+    name: Draft release
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
+    steps:
+      - uses: actions/checkout@v7
+        if: startsWith(github.ref, 'refs/tags/v')
+
+      - uses: actions/setup-node@v7
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          node-version: 24
+
+      # The release's notes: this version's CHANGELOG.md entry (written by
+      # `npm run release`). A tag without one fails here, before building.
+      - name: Create or reuse the draft
+        id: draft
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          node scripts/changelog-entry.mjs "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          if existing=$(gh release view "$GITHUB_REF_NAME" --json isDraft,databaseId --jq '"\(.isDraft) \(.databaseId)"' 2>/dev/null); then
+            if [ "${existing%% *}" != "true" ]; then
+              echo "::error::Release $GITHUB_REF_NAME is already published; not uploading over it."
+              exit 1
+            fi
+            id="${existing#* }"
+            echo "Reusing draft release $id"
+          else
+            prerelease=()
+            [[ "$GITHUB_REF_NAME" == *-* ]] && prerelease=(--prerelease)
+            if ! gh release create "$GITHUB_REF_NAME" --draft --verify-tag "${prerelease[@]}" \
+                --title "Perch $version" --notes-file "$RUNNER_TEMP/notes.md"; then
+              echo "::error::Couldn't create the draft release. Create it yourself, then re-run the failed jobs: gh release create $GITHUB_REF_NAME --draft --verify-tag --title \"Perch $version\" --notes-file <(node scripts/changelog-entry.mjs $GITHUB_REF_NAME)"
+              exit 1
+            fi
+            id=$(gh release view "$GITHUB_REF_NAME" --json databaseId --jq .databaseId)
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build (${{ matrix.name }})
-    needs: check
+    needs: [check, release]
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
@@ -201,23 +257,11 @@ jobs:
           # Replaces tauri.conf.json's ad-hoc "-" identity for this build only.
           echo "config={\"bundle\":{\"createUpdaterArtifacts\":true,\"macOS\":{\"signingIdentity\":\"$APPLE_SIGNING_IDENTITY\"}}}" >> "$GITHUB_OUTPUT"
 
-      # The release's notes: this version's CHANGELOG.md entry (written by
-      # `npm run release`). A tag without one fails here, before building.
-      - name: Release notes
-        id: notes
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: |
-          {
-            echo "version=${GITHUB_REF_NAME#v}"
-            echo "body<<PERCH_NOTES_EOF"
-            node scripts/changelog-entry.mjs "$GITHUB_REF_NAME"
-            echo "PERCH_NOTES_EOF"
-          } >> "$GITHUB_OUTPUT"
-
       # Two steps rather than one with ternary'd inputs: tauri-action treats
       # a present-but-empty tagName differently from an omitted one (only
-      # omitting it skips creating a release) - openray's note.
+      # omitting it skips the release uploads) - openray's note. With
+      # releaseId set it uploads to the draft job's release and never creates
+      # one; tagName still names the tag latest.json's download links use.
       # createUpdaterArtifacts is set here, not in tauri.conf.json: it needs
       # the signing key, which a local `npm run build` doesn't have. On a
       # signed macOS build the config also names the Developer ID identity,
@@ -234,10 +278,7 @@ jobs:
           projectPath: desktop
           args: --config '${{ steps.macsign.outputs.config || '{"bundle":{"createUpdaterArtifacts":true}}' }}'
           tagName: ${{ github.ref_name }}
-          releaseName: Perch ${{ steps.notes.outputs.version }}
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          releaseId: ${{ needs.release.outputs.id }}
 
       - name: Build only (manual run)
         if: "!startsWith(github.ref, 'refs/tags/v')"
