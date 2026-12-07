@@ -48,7 +48,12 @@ jobs:
       # The runner image has an SDK, but not necessarily the platform this
       # Capacitor template compiles against (variables.gradle). Installing it
       # explicitly keeps the build independent of the image's SDK version.
+      # packages: "" - the action's default list includes "tools", which
+      # current sdkmanager no longer has (the step failed with "Failed to find
+      # package 'tools'"); the next step installs what the build needs.
       - uses: android-actions/setup-android@v3
+        with:
+          packages: ""
       - name: Android SDK platform
         run: sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
 
