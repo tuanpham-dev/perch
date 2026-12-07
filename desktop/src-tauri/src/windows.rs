@@ -346,6 +346,7 @@ fn configure<'a>(
                 Err(_) => NewWindowResponse::Deny,
             }
         })
+        .on_download(crate::downloads::handle)
         .on_document_title_changed(|w, title| {
             let _ = w.set_title(&title);
         })

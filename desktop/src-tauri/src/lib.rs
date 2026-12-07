@@ -6,6 +6,7 @@ mod bridge;
 mod cli;
 mod compat;
 mod deeplink;
+mod downloads;
 mod keep_awake;
 mod launcher;
 mod local_server;
